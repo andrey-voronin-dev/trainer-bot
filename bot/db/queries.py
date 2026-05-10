@@ -34,12 +34,17 @@ async def update_user_favorites(session: AsyncSession, user_id: int, exercises: 
 async def get_or_create_user(
     session: AsyncSession, user_id: int, username: str | None, first_name: str
 ) -> User:
+    # Atomic upsert at DB level. Avoids race when multiple concurrent
+    # requests fire at once on a first-visit user (each /api endpoint that
+    # depends on get_current_user would otherwise INSERT in parallel and
+    # all but one would crash on UNIQUE constraint).
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    stmt = sqlite_insert(User).values(
+        id=user_id, username=username, first_name=first_name
+    ).on_conflict_do_nothing(index_elements=["id"])
+    await session.execute(stmt)
     user = await session.get(User, user_id)
-    if user is None:
-        user = User(id=user_id, username=username, first_name=first_name)
-        session.add(user)
-        await session.flush()
-    else:
+    if user is not None and (user.username != username or user.first_name != first_name):
         user.username = username
         user.first_name = first_name
     return user
