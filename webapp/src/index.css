@@ -39,6 +39,8 @@ body {
   -webkit-font-smoothing: antialiased;
   position: relative;
   isolation: isolate;
+  /* В Telegram fullscreen режиме status bar накладывается поверх контента */
+  padding-top: env(safe-area-inset-top);
 }
 
 .app {

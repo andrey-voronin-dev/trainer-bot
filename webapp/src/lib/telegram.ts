@@ -18,6 +18,10 @@ interface TelegramWebApp {
   ready(): void
   expand(): void
   close(): void
+  requestFullscreen?(): void
+  exitFullscreen?(): void
+  isFullscreen?: boolean
+  disableVerticalSwipes?(): void
   initData: string
   initDataUnsafe: {
     user?: { id: number; first_name: string; last_name?: string; username?: string }
