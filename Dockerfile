@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY bot ./bot
 COPY api ./api
 COPY run.py ./
-COPY --from=web /webapp/dist ./api/static
+COPY --from=web /api/static ./api/static
 
 ENV DATABASE_URL=sqlite+aiosqlite:////data/workout_bot.db
 
