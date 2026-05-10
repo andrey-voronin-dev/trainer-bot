@@ -1,0 +1,12 @@
+.env
+*.db
+*.log
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.vscode/
+api/static/
+webapp/node_modules/
+webapp/dist/

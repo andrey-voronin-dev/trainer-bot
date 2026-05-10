@@ -1,0 +1,234 @@
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class UserSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str | None
+    first_name: str
+    created_at: datetime
+
+
+class ExerciseEntrySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    sets: int
+    reps: int
+    weight_kg: float
+    order: int
+
+
+class WorkoutSessionSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    started_at: datetime
+    finished_at: datetime | None
+    notes: str | None
+    exercises: list[ExerciseEntrySchema] = []
+
+
+class BodyWeightEntrySchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    weight_kg: float
+    logged_at: datetime
+
+
+# --- Request bodies ---
+
+class CreateSessionRequest(BaseModel):
+    notes: str | None = Field(default=None, max_length=512)
+
+
+class AddExerciseRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    sets: int = Field(ge=1, le=100)
+    reps: int = Field(ge=1, le=1000)
+    weight_kg: float = Field(ge=0, le=1000)
+    order: int = 0
+
+
+class UpdateSessionRequest(BaseModel):
+    notes: str | None = Field(default=None, max_length=512)
+    duration_min: int | None = Field(default=None, ge=1, le=1440)
+    started_at: datetime | None = Field(default=None)
+    finished_at: datetime | None = Field(default=None)
+
+
+class UpdateExerciseRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    sets: int = Field(ge=1, le=100)
+    reps: int = Field(ge=1, le=1000)
+    weight_kg: float = Field(ge=0, le=1000)
+
+
+class LogBodyweightRequest(BaseModel):
+    weight_kg: float = Field(gt=0, le=500)
+
+
+# --- Composite responses ---
+
+class SessionsListResponse(BaseModel):
+    sessions: list[WorkoutSessionSchema]
+    has_more: bool
+
+
+class ExercisePRSchema(BaseModel):
+    name: str
+    max_weight: float
+
+
+class ExerciseProgressPoint(BaseModel):
+    date: datetime
+    max_weight: float
+
+
+class ExerciseProgressResponse(BaseModel):
+    exercise_name: str | None
+    data: list[ExerciseProgressPoint]
+
+
+# --- Booking schemas ---
+
+class BookingSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    slot_time: datetime
+    status: str
+    created_at: datetime
+
+
+class CreateBookingRequest(BaseModel):
+    slot_time: datetime
+
+
+class AvailabilityResponse(BaseModel):
+    date: str
+    booked_slots: list[str]
+    working_hours_start: int
+    working_hours_end: int
+
+
+# --- Auth/me response ---
+
+class MeResponse(BaseModel):
+    id: int
+    username: str | None
+    first_name: str
+    created_at: datetime
+    is_admin: bool
+    favorite_exercises: list[str] = []
+
+
+class UpdateFavoritesRequest(BaseModel):
+    exercises: list[str]
+
+
+# --- Admin schemas ---
+
+class AdminUserSchema(BaseModel):
+    id: int
+    first_name: str
+    username: str | None
+
+
+class AdminBookingSlot(BaseModel):
+    booking_id: int
+    slot_time: datetime
+    user_id: int
+    first_name: str
+    username: str | None
+
+
+class AdminCreateBookingRequest(BaseModel):
+    user_id: int
+    slot_time: datetime
+
+
+class ClientProfileResponse(BaseModel):
+    id: int
+    username: str | None
+    first_name: str
+    created_at: datetime
+    sessions_count: int
+    last_session_at: datetime | None
+    current_weight: float | None
+
+
+# --- Period comparison schemas ---
+
+class PeriodTopExercise(BaseModel):
+    name: str
+    max_weight: float
+
+
+class PeriodStats(BaseModel):
+    sessions_count: int
+    total_volume: float
+    top_exercises: list[PeriodTopExercise]
+    avg_bodyweight: float | None
+
+
+class PeriodCompareResponse(BaseModel):
+    period1: PeriodStats
+    period2: PeriodStats
+
+
+# --- Template schemas ---
+
+class TemplateExerciseIn(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    sets: int = Field(ge=1, le=100)
+    reps: int = Field(ge=1, le=1000)
+    weight_kg: float = Field(ge=0, le=1000)
+    order: int = 0
+
+
+class CreateTemplateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    exercises: list[TemplateExerciseIn]
+
+
+class TemplateExerciseSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    sets: int
+    reps: int
+    weight_kg: float
+    order: int
+
+
+class WorkoutTemplateSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    name: str
+    created_at: datetime
+    exercises: list[TemplateExerciseSchema] = []
+
+
+class WeekDayStats(BaseModel):
+    weekday: int        # 0=Пн … 6=Вс
+    duration_min: float
+    sessions_count: int = 0
+
+
+class WeekStatsResponse(BaseModel):
+    days: list[WeekDayStats]          # всегда 7 элементов
+    total_volume_week: float
+    total_sessions_week: int
+    week_start_iso: str               # YYYY-MM-DD понедельника недели
