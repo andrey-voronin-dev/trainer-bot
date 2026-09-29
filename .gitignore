@@ -1,6 +1,8 @@
 .env
+*.local
 *.db
 *.log
+run_*.txt
 CLAUDE.md
 .claude/
 __pycache__/
