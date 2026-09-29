@@ -4,7 +4,7 @@ the Mini App kept showing an old "current weight"."""
 from datetime import datetime, timedelta
 
 from bot.db import queries
-from conftest import tma_auth
+from conftest import save_workout, tma_auth
 
 START = datetime(2026, 1, 1)
 
@@ -27,12 +27,8 @@ async def test_bodyweight_series_returns_latest_entries_oldest_first(session_fac
 
 
 async def test_exercise_progress_returns_latest_sessions_oldest_first(session_factory):
-    async with session_factory() as s:
-        for i in range(35):
-            ws = await queries.create_workout_session(s, 1, None)
-            ws.started_at = START + timedelta(days=i)
-            await queries.add_exercise(s, ws.id, "Присед", 5, 5, 100.0 + i, 0)
-        await s.commit()
+    for i in range(35):
+        await save_workout(session_factory, 1, [("Присед", 100.0 + i)], started_at=START + timedelta(days=i))
 
     async with session_factory() as s:
         name, rows = await queries.get_exercise_progress(s, 1, "Присед", limit=30)

@@ -9,7 +9,7 @@ from aiogram.types import BufferedInputFile, InlineKeyboardMarkup
 
 from bot.db import queries
 from bot.keyboards.inline import StatsAction, exercise_chart_kb
-from conftest import EVIL, assert_telegram_html, texts
+from conftest import EVIL, assert_telegram_html, save_workout, texts
 
 LONG_NAME = "Жим гантелей на наклонной скамье под углом тридцать градусов"
 COLON_NAME = "Присед: фронтальный"
@@ -29,14 +29,8 @@ def test_keyboard_fits_telegram_limit_for_long_and_colon_names():
 
 
 async def _add_sessions(session_factory, user_id: int, name: str, weights: list[float]) -> None:
-    start = datetime(2026, 1, 1)
-    async with session_factory() as s:
-        for i, weight in enumerate(weights):
-            ws = await queries.create_workout_session(s, user_id, None)
-            ws.started_at = start + timedelta(days=i)
-            await queries.add_exercise(s, ws.id, name, 3, 10, weight, 0)
-            await queries.close_workout_session(s, ws.id)
-        await s.commit()
+    for i, weight in enumerate(weights):
+        await save_workout(session_factory, user_id, [(name, weight)], started_at=datetime(2026, 1, 1) + timedelta(days=i))
 
 
 async def test_each_chart_button_opens_its_own_exercise(harness, session_factory):

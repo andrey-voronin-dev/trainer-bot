@@ -19,11 +19,6 @@ def parse_favorites(raw: str | None) -> list[str]:
         return []
 
 
-async def get_user_favorites(session: AsyncSession, user_id: int) -> list[str]:
-    user = await session.get(User, user_id)
-    return parse_favorites(user.favorite_exercises if user else None)
-
-
 async def update_user_favorites(session: AsyncSession, user_id: int, exercises: list[str]) -> list[str]:
     user = await session.get(User, user_id)
     if user:
@@ -50,19 +45,25 @@ async def get_or_create_user(
     return user
 
 
-async def create_workout_session(
-    session: AsyncSession, user_id: int, notes: str | None
+async def create_finished_session(
+    session: AsyncSession,
+    user_id: int,
+    notes: str | None,
+    started_at: datetime,
+    finished_at: datetime,
+    exercises: list[dict],
 ) -> WorkoutSession:
-    ws = WorkoutSession(user_id=user_id, notes=notes, started_at=datetime.utcnow())
+    """Save a whole workout at once. Nothing is written until the workout is finished,
+    so an abandoned or failed save leaves no unfinished session in the database.
+    exercises: dicts with name, sets, reps, weight_kg; order is their position."""
+    ws = WorkoutSession(user_id=user_id, notes=notes, started_at=started_at, finished_at=finished_at)
+    ws.exercises = [
+        ExerciseEntry(name=ex["name"], sets=ex["sets"], reps=ex["reps"], weight_kg=ex["weight_kg"], order=i)
+        for i, ex in enumerate(exercises)
+    ]
     session.add(ws)
     await session.flush()
     return ws
-
-
-async def close_workout_session(session: AsyncSession, session_id: int) -> None:
-    ws = await session.get(WorkoutSession, session_id)
-    if ws:
-        ws.finished_at = datetime.utcnow()
 
 
 async def add_exercise(
@@ -225,29 +226,6 @@ async def get_bodyweight_series(
         .limit(limit)
     )
     return list(reversed(result.scalars().all()))
-
-
-async def get_volume_per_session(
-    session: AsyncSession, user_id: int, limit: int = 20
-) -> list[tuple[datetime, float]]:
-    stmt = (
-        select(
-            WorkoutSession.started_at,
-            func.coalesce(
-                func.sum(
-                    ExerciseEntry.sets * ExerciseEntry.reps * ExerciseEntry.weight_kg
-                ),
-                0.0,
-            ).label("volume"),
-        )
-        .join(ExerciseEntry, ExerciseEntry.session_id == WorkoutSession.id)
-        .where(WorkoutSession.user_id == user_id)
-        .group_by(WorkoutSession.id)
-        .order_by(WorkoutSession.started_at.asc())
-        .limit(limit)
-    )
-    result = await session.execute(stmt)
-    return [(row.started_at, float(row.volume)) for row in result]
 
 
 async def get_exercise_progress(
@@ -595,21 +573,6 @@ async def get_period_stats(
 
 
 # --- Session/exercise edit queries ---
-
-async def update_session_notes(
-    session: AsyncSession, session_id: int, user_id: int, notes: str | None
-) -> WorkoutSession:
-    result = await session.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_id, WorkoutSession.user_id == user_id)
-        .options(selectinload(WorkoutSession.exercises))
-    )
-    ws = result.scalar_one_or_none()
-    if ws is None:
-        raise ValueError("not_found")
-    ws.notes = notes
-    return ws
-
 
 async def update_exercise(
     session: AsyncSession,

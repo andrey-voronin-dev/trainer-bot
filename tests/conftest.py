@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime
 from urllib.parse import urlencode
 
@@ -89,20 +90,26 @@ _bot_and_dispatcher = None
 
 class BotHarness:
     def __init__(self) -> None:
-        from aiogram.fsm.storage.memory import MemoryStorage
-
         from bot.main import build_dispatcher_and_bot
 
-        # Routers are module-level and can be attached to one dispatcher only,
-        # so the dispatcher is built once and gets fresh FSM storage per test.
+        # Routers are module-level and can be attached to one dispatcher only, so the
+        # dispatcher is built once; its FSM storage lives in the per-test database.
         global _bot_and_dispatcher
         if _bot_and_dispatcher is None:
             _bot_and_dispatcher = build_dispatcher_and_bot()
         self.bot, self.dp = _bot_and_dispatcher
-        self.dp.fsm.storage = MemoryStorage()
         self.session = RecordingSession()
         self.bot.session = self.session
         self._ids = itertools.count(1)
+
+    async def restart(self) -> None:
+        """What a bot restart leaves behind: only the database. Connections are closed
+        and the FSM storage is a new object that knows nothing but the DB."""
+        from bot.db.base import async_session_factory, engine
+        from bot.fsm_storage import DbStorage
+
+        await engine.dispose()
+        self.dp.fsm.storage = DbStorage(async_session_factory)
 
     @staticmethod
     def user(user_id: int = 1, first_name: str = "Тест", username: str | None = None) -> User:
@@ -156,6 +163,27 @@ class BotHarness:
 @pytest.fixture
 def harness(db) -> BotHarness:
     return BotHarness()
+
+
+async def save_workout(
+    session_factory,
+    user_id: int,
+    exercises: list[tuple[str, float]],
+    notes: str | None = None,
+    started_at: datetime | None = None,
+) -> None:
+    """A finished workout; exercises are (name, weight_kg) with 3×10."""
+    from datetime import timedelta
+
+    from bot.db import queries
+
+    started_at = started_at or datetime(2026, 1, 1, 10)
+    async with session_factory() as s:
+        await queries.create_finished_session(
+            s, user_id, notes, started_at, started_at + timedelta(hours=1),
+            [{"name": name, "sets": 3, "reps": 10, "weight_kg": weight} for name, weight in exercises],
+        )
+        await s.commit()
 
 
 def texts(requests: list[TelegramMethod]) -> list[str]:
@@ -226,9 +254,9 @@ class FakeBot:
         self.sent.append((chat_id, text))
 
 
-@pytest.fixture
-async def api(db):
-    """HTTP client for the FastAPI app; outgoing bot messages land in api.fake_bot.sent."""
+@asynccontextmanager
+async def api_client():
+    """HTTP client for the FastAPI app; outgoing bot messages land in client.fake_bot.sent."""
     import httpx
 
     from api.main import app
@@ -237,4 +265,10 @@ async def api(db):
     app.state.bot = fake_bot
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         client.fake_bot = fake_bot
+        yield client
+
+
+@pytest.fixture
+async def api(db):
+    async with api_client() as client:
         yield client

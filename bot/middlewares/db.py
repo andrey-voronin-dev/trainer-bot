@@ -3,7 +3,7 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject
 
-from bot.db.base import async_session_factory
+from bot.db.base import async_session_factory, current_session
 
 
 class DbSessionMiddleware(BaseMiddleware):
@@ -15,6 +15,7 @@ class DbSessionMiddleware(BaseMiddleware):
     ) -> Any:
         async with async_session_factory() as session:
             data["session"] = session
+            token = current_session.set(session)
             try:
                 result = await handler(event, data)
                 await session.commit()
@@ -22,3 +23,5 @@ class DbSessionMiddleware(BaseMiddleware):
             except Exception:
                 await session.rollback()
                 raise
+            finally:
+                current_session.reset(token)

@@ -8,9 +8,8 @@ from sqlalchemy.orm import selectinload
 from bot.db.models import User, WorkoutSession
 from bot.db.queries import (
     add_exercise,
-    close_workout_session,
     count_recent_sessions,
-    create_workout_session,
+    create_finished_session,
     delete_exercise,
     delete_session,
     get_recent_sessions,
@@ -53,21 +52,19 @@ async def list_sessions(
     )
 
 
-@router.post("/sessions", response_model=WorkoutSessionSchema)
+@router.post("/sessions", response_model=WorkoutSessionSchema, status_code=201)
 async def new_session(
     body: CreateSessionRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> WorkoutSessionSchema:
-    ws = await create_workout_session(db, current_user.id, body.notes)
-    return WorkoutSessionSchema(
-        id=ws.id,
-        user_id=ws.user_id,
-        started_at=ws.started_at,
-        finished_at=ws.finished_at,
-        notes=ws.notes,
-        exercises=[],
+    finished_at = datetime.utcnow()
+    started_at = finished_at - timedelta(minutes=body.duration_min or 0)
+    ws = await create_finished_session(
+        db, current_user.id, body.notes, started_at, finished_at,
+        [ex.model_dump() for ex in body.exercises],
     )
+    return WorkoutSessionSchema.model_validate(ws)
 
 
 @router.post("/sessions/{session_id}/exercises", response_model=ExerciseEntrySchema)
@@ -90,26 +87,6 @@ async def append_exercise(
         order=body.order,
     )
     return ExerciseEntrySchema.model_validate(entry)
-
-
-@router.post("/sessions/{session_id}/finish", response_model=WorkoutSessionSchema)
-async def finish_session(
-    session_id: int,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session),
-) -> WorkoutSessionSchema:
-    result = await db.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_id, WorkoutSession.user_id == current_user.id)
-        .options(selectinload(WorkoutSession.exercises))
-    )
-    ws = result.scalar_one_or_none()
-    if ws is None:
-        raise HTTPException(status_code=404, detail="Session not found")
-    if ws.finished_at is not None:
-        raise HTTPException(status_code=409, detail="Session already finished")
-    ws.finished_at = datetime.utcnow()
-    return WorkoutSessionSchema.model_validate(ws)
 
 
 @router.patch("/sessions/{session_id}", response_model=WorkoutSessionSchema)

@@ -4,17 +4,12 @@ from html import escape
 
 from aiogram.types import InlineKeyboardMarkup
 
-from bot.db import queries
 from bot.keyboards.inline import StatsAction
-from conftest import ADMIN_ID, EVIL, assert_telegram_html, texts
+from conftest import ADMIN_ID, EVIL, assert_telegram_html, save_workout, texts
 
 
 async def _workout_with_exercise(session_factory, user_id: int, notes: str | None, exercise: str) -> None:
-    async with session_factory() as s:
-        ws = await queries.create_workout_session(s, user_id, notes)
-        await queries.add_exercise(s, ws.id, exercise, 3, 10, 50.0, 0)
-        await queries.close_workout_session(s, ws.id)
-        await s.commit()
+    await save_workout(session_factory, user_id, [(exercise, 50.0)], notes=notes)
 
 
 async def test_start_greeting_escapes_first_name(harness):

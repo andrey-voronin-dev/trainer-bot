@@ -4,12 +4,13 @@ import ExerciseForm from '../components/ExerciseForm'
 import type {
   AdminBookingSlot, AdminUser,
   AvailabilityResponse, Booking,
-  BodyWeightEntry, ExerciseEntry, ExercisePR, ExerciseProgress,
-  PeriodCompareResponse,
+  BodyWeightEntry, ExerciseEntry, ExercisePR,
   SessionsListResponse, TemplateExercise, User, WeekStats, WorkoutSession, WorkoutTemplate,
 } from '../api/types'
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
+import ExerciseProgressChart from '../components/ExerciseProgressChart'
+import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
 import { tg } from '../lib/telegram'
 
@@ -57,44 +58,6 @@ const scheduleDays = Array.from({ length: 30 }, (_, i) => {
   return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i))
 })
 
-// ── Period comparison helpers ────────────────────────────────────────────
-function localDateStr(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-type Period = { start: string; end: string; label: string }
-
-function computePeriods(days: number): { p1: Period; p2: Period } {
-  const now = new Date()
-  const e1 = new Date(now)
-  const s1 = new Date(now); s1.setDate(now.getDate() - (days - 1))
-  const e2 = new Date(s1); e2.setDate(s1.getDate() - 1)
-  const s2 = new Date(e2); s2.setDate(e2.getDate() - (days - 1))
-  return {
-    p1: { start: localDateStr(s1), end: localDateStr(e1), label: 'Сейчас' },
-    p2: { start: localDateStr(s2), end: localDateStr(e2), label: 'До этого' },
-  }
-}
-
-function daysLabel(n: number): string {
-  if (n === 1) return '1 день'
-  if (n >= 2 && n <= 4) return `${n} дня`
-  return `${n} дней`
-}
-
-function fmtShort(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
-}
-
-function deltaColor(diff: number): string {
-  if (diff > 0) return 'var(--green)'
-  if (diff < 0) return 'var(--accent)'
-  return 'var(--hint)'
-}
-
 function weekDayLocalDate(weekStartIso: string, weekdayIdx: number): string {
   const d = new Date(weekStartIso + 'T00:00:00')
   d.setDate(d.getDate() + weekdayIdx)
@@ -116,7 +79,6 @@ export default function Home() {
   const [weightSaving, setWeightSaving] = useState(false)
   const [weightError, setWeightError] = useState('')
   const [prs, setPrs] = useState<ExercisePR[]>([])
-  const [progress, setProgress] = useState<ExerciseProgress | null>(null)
   const [selectedEx, setSelectedEx] = useState('')
   const [favExercises, setFavExercises] = useState<Set<string>>(new Set())
   const [showAllExercises, setShowAllExercises] = useState(false)
@@ -154,11 +116,6 @@ export default function Home() {
   const [adminBookingLoading, setAdminBookingLoading] = useState(false)
   const [adminCancellingId, setAdminCancellingId] = useState<number | null>(null)
   const [adminError, setAdminError] = useState<string | null>(null)
-
-  // Period comparison state
-  const [days, setDays] = useState(7)
-  const [compareResult, setCompareResult] = useState<PeriodCompareResponse | null>(null)
-  const [compareLoading, setCompareLoading] = useState(false)
 
   // Week stats state
   const [weekStats, setWeekStats] = useState<WeekStats | null>(null)
@@ -376,21 +333,6 @@ export default function Home() {
     tg?.HapticFeedback?.impactOccurred('medium')
   }
 
-  async function loadCompare() {
-    setCompareLoading(true)
-    const { p1, p2 } = computePeriods(days)
-    try {
-      const data = await api.get<PeriodCompareResponse>(
-        `/api/stats/compare?p1_start=${p1.start}&p1_end=${p1.end}&p2_start=${p2.start}&p2_end=${p2.end}`
-      )
-      setCompareResult(data)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-    } finally {
-      setCompareLoading(false)
-    }
-  }
-
   async function loadMonthlyBookings() {
     try {
       const start = toDateStr(scheduleDays[0])
@@ -449,12 +391,6 @@ export default function Home() {
     } finally {
       setAdminCancellingId(null)
     }
-  }
-
-  async function loadProgress(name: string) {
-    setSelectedEx(name)
-    const data = await api.get<ExerciseProgress>(`/api/stats/exercise/${encodeURIComponent(name)}`)
-    setProgress(data)
   }
 
   function toggleFav(name: string) {
@@ -577,18 +513,14 @@ export default function Home() {
     setFinishing(true)
     setNewError('')
     try {
-      const s = await api.post<WorkoutSession>('/api/sessions', { notes: newNotes || null })
-      for (let i = 0; i < newExercises.length; i++) {
-        const ex = newExercises[i]
-        await api.post(`/api/sessions/${s.id}/exercises`, {
-          name: ex.name, sets: ex.sets, reps: ex.reps, weight_kg: ex.weight_kg, order: i,
-        })
-      }
+      // One request: the server saves the whole workout in a single transaction,
+      // so a failed save leaves nothing half-written.
       const dur = parseInt(manualDurationMin, 10)
-      if (!isNaN(dur) && dur > 0) {
-        await api.patch(`/api/sessions/${s.id}`, { duration_min: dur })
-      }
-      await api.post(`/api/sessions/${s.id}/finish`, {})
+      await api.post<WorkoutSession>('/api/sessions', {
+        notes: newNotes || null,
+        duration_min: !isNaN(dur) && dur > 0 ? dur : null,
+        exercises: newExercises.map(({ name, sets, reps, weight_kg }) => ({ name, sets, reps, weight_kg })),
+      })
       tg?.HapticFeedback?.notificationOccurred('success')
       await refreshFirstPage()
       setWeekOffset(0)
@@ -631,10 +563,6 @@ export default function Home() {
   const bwChart = bwEntries.map(e => ({
     date: utc(e.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, month: 'short', day: 'numeric' }),
     weight: e.weight_kg,
-  }))
-  const progressChart = (progress?.data ?? []).map(p => ({
-    date: utc(p.date).toLocaleDateString('ru-RU', { timeZone: MSK, month: 'short', day: 'numeric' }),
-    weight: p.max_weight,
   }))
 
   return (
@@ -1031,7 +959,7 @@ export default function Home() {
                     <button
                       key={pr.name}
                       className={`pr-row ${selectedEx === pr.name ? 'is-selected' : ''}`}
-                      onClick={() => loadProgress(pr.name)}
+                      onClick={() => setSelectedEx(pr.name)}
                     >
                       <span>{pr.name}</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1052,12 +980,7 @@ export default function Home() {
                     {showAllExercises ? 'Скрыть лишние' : `Все упражнения (ещё ${hiddenCount})`}
                   </button>
                 )}
-                {selectedEx && progressChart.length > 1 && (
-                  <div className="card mb-12" style={{ marginTop: 12 }}>
-                    <h3 className="mb-8">{progress?.exercise_name ?? selectedEx} — прогресс</h3>
-                    <Chart data={progressChart} xKey="date" yKey="weight" unit=" kg" color="var(--green)" />
-                  </div>
-                )}
+                {selectedEx && <ExerciseProgressChart apiPrefix="/api" exerciseName={selectedEx} />}
               </>
             )
           })()}
@@ -1065,99 +988,7 @@ export default function Home() {
           <div className="section-heading" style={{ marginTop: 24 }}>
             <h2>Сравнение периодов</h2>
           </div>
-          {(() => {
-            const { p1, p2 } = computePeriods(days)
-            return (
-              <div className="card" style={{ padding: '14px 16px', marginBottom: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <span className="hint" style={{ fontSize: 12 }}>Период сравнения</span>
-                  <strong style={{ color: 'var(--accent)', fontSize: 15 }}>{daysLabel(days)}</strong>
-                </div>
-                <input
-                  type="range" min={1} max={30} value={days}
-                  onChange={e => { setDays(+e.target.value); setCompareResult(null) }}
-                  style={{ width: '100%', accentColor: 'var(--accent)' }}
-                />
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 12 }}>
-                  <div>
-                    <span className="hint">Сейчас: </span>
-                    <span>{fmtShort(p1.start)} — {fmtShort(p1.end)}</span>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <span className="hint">До этого: </span>
-                    <span>{fmtShort(p2.start)} — {fmtShort(p2.end)}</span>
-                  </div>
-                </div>
-              </div>
-            )
-          })()}
-          <button className="btn btn-primary" onClick={loadCompare} disabled={compareLoading}>
-            {compareLoading ? 'Считаю…' : 'Сравнить'}
-          </button>
-
-          {compareResult && (() => {
-            const r1 = compareResult.period1
-            const r2 = compareResult.period2
-            const tdL = { padding: '7px 8px', color: 'var(--hint)', fontSize: 12 } as const
-            const tdV = { padding: '7px 8px', textAlign: 'center' as const, fontWeight: 600 }
-            const tdD = { padding: '7px 8px', textAlign: 'center' as const, fontSize: 12 }
-            const sep = { borderTop: '1px solid var(--border)' }
-
-            function DeltaCell({ v1, v2 }: { v1: number | null; v2: number | null }) {
-              if (v1 === null || v2 === null) return <td style={tdD}>—</td>
-              const diff = +(v1 - v2).toFixed(1)
-              if (diff === 0) return <td style={{ ...tdD, color: 'var(--hint)' }}>=</td>
-              return <td style={{ ...tdD, color: deltaColor(diff) }}>{diff > 0 ? '+' : ''}{diff}</td>
-            }
-
-            return (
-              <div className="card" style={{ marginTop: 12, overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                  <thead>
-                    <tr>
-                      <th style={{ ...tdL, fontWeight: 400 }} />
-                      <th style={{ ...tdV, color: 'var(--accent)' }}>Сейчас</th>
-                      <th style={{ ...tdV, color: 'var(--hint)', fontWeight: 400 }}>До этого</th>
-                      <th style={{ ...tdD, color: 'var(--hint)', fontWeight: 400 }}>Δ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr style={sep}>
-                      <td style={tdL}>Тренировок</td>
-                      <td style={tdV}>{r1.sessions_count}</td>
-                      <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{r2.sessions_count}</td>
-                      <DeltaCell v1={r1.sessions_count} v2={r2.sessions_count} />
-                    </tr>
-                    <tr style={sep}>
-                      <td style={tdL}>Объём (кг)</td>
-                      <td style={tdV}>{Math.round(r1.total_volume).toLocaleString('ru-RU')}</td>
-                      <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{Math.round(r2.total_volume).toLocaleString('ru-RU')}</td>
-                      <DeltaCell v1={r1.total_volume} v2={r2.total_volume} />
-                    </tr>
-                    {(r1.avg_bodyweight !== null || r2.avg_bodyweight !== null) && (
-                      <tr style={sep}>
-                        <td style={tdL}>Вес тела (ср.)</td>
-                        <td style={tdV}>{r1.avg_bodyweight !== null ? `${r1.avg_bodyweight} кг` : '—'}</td>
-                        <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{r2.avg_bodyweight !== null ? `${r2.avg_bodyweight} кг` : '—'}</td>
-                        <td style={tdD}>—</td>
-                      </tr>
-                    )}
-                    {r1.top_exercises.map(ex => {
-                      const ex2 = r2.top_exercises.find(e => e.name === ex.name)
-                      return (
-                        <tr key={ex.name} style={sep}>
-                          <td style={tdL}>{ex.name}</td>
-                          <td style={tdV}>{ex.max_weight} кг</td>
-                          <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{ex2 ? `${ex2.max_weight} кг` : '—'}</td>
-                          <DeltaCell v1={ex.max_weight} v2={ex2?.max_weight ?? null} />
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )
-          })()}
+          <PeriodCompare apiPrefix="/api" />
         </section>
       )}
 

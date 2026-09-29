@@ -43,20 +43,6 @@ def render_bodyweight(entries: list[BodyWeightEntry]) -> bytes:
     return _fig_to_png(fig)
 
 
-def render_volume_per_session(rows: list[tuple[datetime, float]]) -> bytes:
-    dates = [r[0] for r in rows]
-    volumes = [r[1] for r in rows]
-
-    fig, ax = plt.subplots(figsize=(8, 4.5))
-    ax.bar(dates, volumes, width=0.6, color="#35d07f")
-    ax.set_title("Тоннаж по тренировкам")
-    ax.set_ylabel("кг (sets × reps × weight)")
-    ax.grid(True, axis="y", alpha=0.3)
-    _format_date_axis(ax, dates)
-    fig.autofmt_xdate()
-    return _fig_to_png(fig)
-
-
 def render_exercise_progress(
     exercise_name: str, rows: list[tuple[datetime, float]]
 ) -> bytes:

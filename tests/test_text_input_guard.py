@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import select
 
 from bot.db.models import BodyWeightEntry, ExerciseEntry, WorkoutSession
+from bot.keyboards.inline import WorkoutAction
 from conftest import texts
 
 MENU = ["💪 Новая тренировка", "⚖️ Записать вес", "📊 Статистика", "📋 История"]
@@ -44,6 +45,7 @@ async def test_workout_input_ignores_non_answers(harness, session_factory, kind)
     assert GUARD_HINT in reply
     assert await harness.state(user) == "WorkoutFSM:waiting_for_weight"
     await harness.send(user, "80")
+    await harness.click(user, WorkoutAction(action="finish").pack())
 
     async with session_factory() as s:
         sessions = (await s.execute(select(WorkoutSession))).scalars().all()
