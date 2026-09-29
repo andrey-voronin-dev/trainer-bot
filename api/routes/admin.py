@@ -55,6 +55,7 @@ from bot.db.queries import (
     get_week_stats,
     update_exercise,
 )
+from bot.timefmt import format_slot_msk
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -126,9 +127,8 @@ async def admin_create_booking(
         booking = await create_booking(db, body.user_id, slot_time)
     except ValueError:
         raise HTTPException(status_code=409, detail="This slot is already taken")
-    slot_str = slot_time.strftime("%d %b %Y %H:%M UTC")
     try:
-        await bot.send_message(body.user_id, f"Тренер записал вас на {slot_str}")
+        await bot.send_message(body.user_id, f"Тренер записал вас на {format_slot_msk(slot_time)}")
     except Exception:
         log.warning("Could not notify user about booking")
     return BookingSchema.model_validate(booking)
@@ -145,9 +145,8 @@ async def admin_cancel_booking(
         booking = await cancel_booking_admin(db, booking_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Booking not found")
-    slot_str = booking.slot_time.strftime("%d %b %Y %H:%M UTC")
     try:
-        await bot.send_message(booking.user_id, f"Тренер отменил вашу запись на {slot_str}")
+        await bot.send_message(booking.user_id, f"Тренер отменил вашу запись на {format_slot_msk(booking.slot_time)}")
     except Exception:
         log.warning("Could not notify user about cancellation")
 

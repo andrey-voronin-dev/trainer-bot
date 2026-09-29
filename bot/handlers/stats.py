@@ -1,3 +1,5 @@
+from html import escape
+
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
@@ -9,16 +11,18 @@ from bot.keyboards.inline import (
     ExerciseChartAction,
     StatsAction,
     exercise_chart_kb,
+    exercise_key,
     history_pagination_kb,
     stats_menu_kb,
 )
+from bot.keyboards.reply import BTN_HISTORY, BTN_STATS
 
 router = Router()
 
 PAGE_SIZE = 5
 
 
-@router.message(F.text.in_({"📊 Статистика"}))
+@router.message(F.text == BTN_STATS)
 @router.message(Command("stats"))
 async def cmd_stats(message: Message, session: AsyncSession) -> None:
     uid = message.from_user.id
@@ -27,7 +31,7 @@ async def cmd_stats(message: Message, session: AsyncSession) -> None:
     bw_list = await queries.get_bodyweight_history(session, uid, limit=1)
 
     pr_lines = "\n".join(
-        f"  • {r['name']}: {r['max_weight']} кг"
+        f"  • {escape(r['name'])}: {r['max_weight']} кг"
         for r in prs[:5]
     ) or "  Пока нет данных"
 
@@ -42,7 +46,7 @@ async def cmd_stats(message: Message, session: AsyncSession) -> None:
     await message.answer(text, reply_markup=stats_menu_kb())
 
 
-@router.message(F.text.in_({"📋 История"}))
+@router.message(F.text == BTN_HISTORY)
 @router.message(Command("history"))
 async def cmd_history(message: Message, session: AsyncSession) -> None:
     await _send_history_page(message, session, page=0, edit=False)
@@ -88,7 +92,7 @@ async def cb_exercise_prs(callback: CallbackQuery, session: AsyncSession) -> Non
         await callback.answer("Нет записей упражнений.", show_alert=True)
         return
     lines = "\n".join(
-        f"  • {r['name']}: {r['max_weight']} кг" for r in prs
+        f"  • {escape(r['name'])}: {r['max_weight']} кг" for r in prs
     )
     kb = exercise_chart_kb([r["name"] for r in prs[:8]])
     await callback.message.answer(
@@ -107,16 +111,18 @@ async def cb_exercise_chart(
     session: AsyncSession,
 ) -> None:
     uid = callback.from_user.id
-    name, rows = await queries.get_exercise_progress(
-        session, uid, callback_data.name, limit=30
-    )
+    prs = await queries.get_exercise_prs(session, uid)
+    name = next((r["name"] for r in prs if exercise_key(r["name"]) == callback_data.key), None)
+    rows = []
+    if name is not None:
+        name, rows = await queries.get_exercise_progress(session, uid, name, limit=30)
     if not rows:
         await callback.answer("Нет данных по этому упражнению.", show_alert=True)
         return
     if len(rows) < 2:
         d, w = rows[0]
         await callback.message.answer(
-            f"🏋️ <b>{name}</b>\n\nПока только одна тренировка: "
+            f"🏋️ <b>{escape(name)}</b>\n\nПока только одна тренировка: "
             f"{d.strftime('%d.%m.%Y')} — {w} кг.\n"
             "Сделай ещё — построю график."
         )
@@ -125,7 +131,7 @@ async def cb_exercise_chart(
     png = charts.render_exercise_progress(name, rows)
     await callback.message.answer_photo(
         BufferedInputFile(png, "progress.png"),
-        caption=f"🏋️ Прогресс: {name}",
+        caption=f"🏋️ Прогресс: {escape(name)}",
     )
     await callback.answer()
 
@@ -147,9 +153,9 @@ async def _send_history_page(
         lines = []
         for i, ws in enumerate(sessions, start=page * PAGE_SIZE + 1):
             date_str = ws.started_at.strftime("%d.%m.%Y")
-            title = f'"{ws.notes}"' if ws.notes else f"#{ws.id}"
+            title = f'"{escape(ws.notes)}"' if ws.notes else f"#{ws.id}"
             ex_lines = "\n".join(
-                f"    • {e.name}: {e.sets}×{e.reps} @ {e.weight_kg} кг"
+                f"    • {escape(e.name)}: {e.sets}×{e.reps} @ {e.weight_kg} кг"
                 for e in ws.exercises
             )
             ex_block = f"\n{ex_lines}" if ex_lines else ""

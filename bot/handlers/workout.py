@@ -1,3 +1,5 @@
+from html import escape
+
 from aiogram import F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
@@ -6,13 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db import queries
 from bot.keyboards.inline import WorkoutAction, add_more_or_finish_kb
-from bot.keyboards.reply import main_menu_kb
+from bot.keyboards.reply import BTN_NEW_WORKOUT, main_menu_kb
 from bot.states.fsm import WorkoutFSM
 
 router = Router()
 
 
-@router.message(F.text.in_({"💪 Новая тренировка"}))
+@router.message(F.text == BTN_NEW_WORKOUT)
 @router.message(Command("newworkout"))
 async def start_workout(message: Message, state: FSMContext) -> None:
     await state.set_state(WorkoutFSM.waiting_for_session_notes)
@@ -91,7 +93,7 @@ async def handle_weight(message: Message, state: FSMContext, session: AsyncSessi
     await state.set_state(WorkoutFSM.asking_to_add_more)
 
     await message.answer(
-        f"Сохранено: <b>{data['exercise_name']}</b> — {data['sets']}×{data['reps']} @ {weight} кг\n\n"
+        f"Сохранено: <b>{escape(data['exercise_name'])}</b> — {data['sets']}×{data['reps']} @ {weight} кг\n\n"
         "Что дальше?",
         reply_markup=add_more_or_finish_kb(),
     )

@@ -5,12 +5,13 @@ from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db import queries
+from bot.keyboards.reply import BTN_BODYWEIGHT
 from bot.states.fsm import BodyWeightFSM
 
 router = Router()
 
 
-@router.message(F.text.in_({"⚖️ Записать вес"}))
+@router.message(F.text == BTN_BODYWEIGHT)
 @router.message(Command("bodyweight"))
 async def start_bodyweight(message: Message, state: FSMContext) -> None:
     await state.set_state(BodyWeightFSM.waiting_for_weight)

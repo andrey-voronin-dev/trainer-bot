@@ -6,6 +6,7 @@ from aiogram import Bot
 
 from bot.db.base import async_session_factory
 from bot.db.queries import get_upcoming_bookings_needing_reminder, mark_reminder_sent
+from bot.timefmt import format_slot_msk
 
 log = logging.getLogger(__name__)
 _CHECK_INTERVAL = 60  # seconds
@@ -31,7 +32,7 @@ async def _send_due_reminders(bot: Bot) -> None:
             reminder_field="24h",
         )
         for b in bookings_24h:
-            slot_str = b.slot_time.strftime("%d %b %Y %H:%M UTC")
+            slot_str = format_slot_msk(b.slot_time)
             await _try_send(bot, b.user_id, f"Напоминание: тренировка через 24 часа — {slot_str}")
             await mark_reminder_sent(session, b.id, "24h")
 
@@ -43,7 +44,7 @@ async def _send_due_reminders(bot: Bot) -> None:
             reminder_field="1h",
         )
         for b in bookings_1h:
-            slot_str = b.slot_time.strftime("%d %b %Y %H:%M UTC")
+            slot_str = format_slot_msk(b.slot_time)
             await _try_send(bot, b.user_id, f"Напоминание: тренировка через 1 час — {slot_str}")
             await mark_reminder_sent(session, b.id, "1h")
 

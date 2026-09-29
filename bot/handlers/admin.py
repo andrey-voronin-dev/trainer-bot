@@ -1,3 +1,5 @@
+from html import escape
+
 from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message
@@ -12,7 +14,7 @@ router = Router()
 def _format_user(u: dict) -> str:
     name = u["first_name"] or "—"
     handle = f"@{u['username']}" if u["username"] else f"id={u['id']}"
-    return f"{name} ({handle})"
+    return escape(f"{name} ({handle})")
 
 
 @router.message(Command("admin_stats"))
