@@ -4,8 +4,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class ExerciseEntrySchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class SetRunSchema(BaseModel):
+    """A run of identical consecutive sets shown as "sets × reps × weight" (the current
+    Mini App's view of a workout); id is the run's first set."""
 
     id: int
     name: str
@@ -37,7 +38,7 @@ class WorkoutSessionSchema(BaseModel):
     finished_at: datetime | None
     notes: str | None
     # "sets × reps × weight" entries derived from the sets, for the current Mini App
-    exercises: list[ExerciseEntrySchema] = []
+    exercises: list[SetRunSchema] = []
     sets: list[WorkoutSetSchema] = []  # in workout order
 
 
@@ -47,7 +48,7 @@ def session_schema(ws) -> WorkoutSessionSchema:
 
     return WorkoutSessionSchema(
         id=ws.id, user_id=ws.user_id, started_at=ws.started_at, finished_at=ws.finished_at, notes=ws.notes,
-        exercises=[ExerciseEntrySchema(**entry) for entry in run_entries(ws)],
+        exercises=[SetRunSchema(**entry) for entry in run_entries(ws)],
         sets=[WorkoutSetSchema.model_validate(s) for s in ordered_sets(ws)],
     )
 

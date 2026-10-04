@@ -26,7 +26,6 @@ def _with_relations(stmt):
     return stmt.options(
         selectinload(WorkoutSession.sets),
         selectinload(WorkoutSession.exercise_list),
-        selectinload(WorkoutSession.legacy_entries),  # loaded for the delete cascade
         selectinload(WorkoutSession.user),
     )
 

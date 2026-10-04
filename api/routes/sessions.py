@@ -19,7 +19,7 @@ from api.deps import get_db_session
 from api.schemas import (
     AddExerciseRequest,
     CreateSessionRequest,
-    ExerciseEntrySchema,
+    SetRunSchema,
     SessionsListResponse,
     UpdateExerciseRequest,
     UpdateSessionRequest,
@@ -67,20 +67,20 @@ async def new_session(
     return session_schema(ws)
 
 
-@router.post("/sessions/{session_id}/exercises", response_model=ExerciseEntrySchema)
+@router.post("/sessions/{session_id}/exercises", response_model=SetRunSchema)
 async def append_exercise(
     session_id: int,
     body: AddExerciseRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
+) -> SetRunSchema:
     try:
         entry = await add_exercise_run(
             db, session_id, current_user.id, body.name, body.sets, body.reps, body.weight_kg,
         )
     except ValueError:
         raise HTTPException(status_code=404, detail="Session not found")
-    return ExerciseEntrySchema(**entry)
+    return SetRunSchema(**entry)
 
 
 @router.patch("/sessions/{session_id}", response_model=WorkoutSessionSchema)
@@ -108,20 +108,20 @@ async def patch_session(
     return session_schema(ws)
 
 
-@router.put("/sessions/{session_id}/exercises/{exercise_id}", response_model=ExerciseEntrySchema)
+@router.put("/sessions/{session_id}/exercises/{exercise_id}", response_model=SetRunSchema)
 async def patch_exercise(
     session_id: int,
     exercise_id: int,
     body: UpdateExerciseRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
+) -> SetRunSchema:
     try:
         entry = await update_exercise_run(
             db, exercise_id, session_id, current_user.id,
             body.name, body.sets, body.reps, body.weight_kg,
         )
-        return ExerciseEntrySchema(**entry)
+        return SetRunSchema(**entry)
     except ValueError:
         raise HTTPException(status_code=404, detail="Exercise not found")
 

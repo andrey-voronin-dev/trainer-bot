@@ -606,7 +606,6 @@ async def load_session(session: AsyncSession, session_id: int) -> WorkoutSession
         .options(
             selectinload(WorkoutSession.sets),
             selectinload(WorkoutSession.exercise_list),
-            selectinload(WorkoutSession.legacy_entries),
         )
     )
     return result.scalar_one_or_none()
@@ -614,7 +613,7 @@ async def load_session(session: AsyncSession, session_id: int) -> WorkoutSession
 
 def ordered_sets(ws: WorkoutSession) -> list[WorkoutSet]:
     """Sets in workout order: by the exercise's place in the session, then set_no.
-    Equal places (old rows all had order 0) keep the order exercises were recorded in."""
+    Equal places keep the order exercises were added in."""
     place = {se.exercise: (se.order, se.id or 0) for se in ws.exercise_list}
     return sorted(ws.sets, key=lambda s: (place.get(s.exercise, (1 << 30, 0)), s.exercise, s.set_no, s.id or 0))
 
@@ -640,7 +639,7 @@ def set_runs(ws: WorkoutSession) -> list[list[WorkoutSet]]:
 
 
 def run_entries(ws: WorkoutSession) -> list[dict]:
-    """The session as legacy entries: {id, name, sets, reps, weight_kg, order}."""
+    """The session as "sets × reps × weight" entries: {id, name, sets, reps, weight_kg, order}."""
     return [
         {"id": run[0].id, "name": run[0].exercise, "sets": len(run), "reps": run[0].reps,
          "weight_kg": run[0].weight_kg, "order": i}

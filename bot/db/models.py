@@ -33,7 +33,7 @@ class WorkoutSession(Base):
     notes: Mapped[str | None] = mapped_column(String(512), nullable=True)
     # Shared by the sessions of people training together; NULL for a one-person workout.
     joint_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
-    # Who logged it (the trainer when logging for a client); NULL for old sessions.
+    # Who logged it: the trainer when logging for a client, otherwise the person.
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="sessions")
@@ -42,9 +42,6 @@ class WorkoutSession(Base):
     )
     exercise_list: Mapped[list["SessionExercise"]] = relationship(
         back_populates="session", cascade="all, delete-orphan", order_by="SessionExercise.order"
-    )
-    legacy_entries: Mapped[list["ExerciseEntry"]] = relationship(
-        back_populates="session", cascade="all, delete-orphan"
     )
 
 
@@ -96,31 +93,6 @@ class CustomExercise(Base):
     muscle: Mapped[str] = mapped_column(String(64))  # one of the dictionary's groups
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
-
-
-class Meta(Base):
-    """Key-value marks, e.g. one-time data migrations that already ran."""
-
-    __tablename__ = "meta"
-
-    key: Mapped[str] = mapped_column(String(64), primary_key=True)
-    value: Mapped[str] = mapped_column(Text, default="")
-
-
-class ExerciseEntry(Base):
-    """Legacy "sets × reps × weight" rows. Read once by the sets migration; never written."""
-
-    __tablename__ = "exercise_entries"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    session_id: Mapped[int] = mapped_column(Integer, ForeignKey("workout_sessions.id"), index=True)
-    name: Mapped[str] = mapped_column(String(128))
-    sets: Mapped[int] = mapped_column(Integer)
-    reps: Mapped[int] = mapped_column(Integer)
-    weight_kg: Mapped[float] = mapped_column(Float)
-    order: Mapped[int] = mapped_column(Integer, default=0)
-
-    session: Mapped["WorkoutSession"] = relationship(back_populates="legacy_entries")
 
 
 class BodyWeightEntry(Base):

@@ -119,8 +119,6 @@ async def test_old_mini_app_edits_write_sets(api, session_factory):
         ws = await queries.load_session(s, sid)
         rows = [(x.exercise, x.set_no, x.reps, x.weight_kg) for x in queries.ordered_sets(ws)]
         listed = [se.exercise for se in ws.exercise_list]
-        legacy = len(ws.legacy_entries)
     assert rows == [("Присед", n, 8, 70.0) for n in range(1, 5)] + [("Жим лёжа", 1, 5, 80.0)]
     assert listed == ["Присед", "Жим лёжа"]
-    assert legacy == 0
     assert added.json()["name"] == "Жим лёжа"

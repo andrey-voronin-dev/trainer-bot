@@ -19,7 +19,7 @@ from api.schemas import (
     BodyWeightEntrySchema,
     BookingSchema,
     ClientProfileResponse,
-    ExerciseEntrySchema,
+    SetRunSchema,
     ExercisePRSchema,
     ExerciseProgressPoint,
     ExerciseProgressResponse,
@@ -317,24 +317,24 @@ async def admin_delete_session(
         raise HTTPException(status_code=404, detail="Session not found")
 
 
-@router.post("/admin/clients/{client_id}/sessions/{session_id}/exercises", response_model=ExerciseEntrySchema)
+@router.post("/admin/clients/{client_id}/sessions/{session_id}/exercises", response_model=SetRunSchema)
 async def admin_add_exercise(
     client_id: int,
     session_id: int,
     body: AddExerciseRequest,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
+) -> SetRunSchema:
     try:
         entry = await add_exercise_run(
             db, session_id, client_id, body.name, body.sets, body.reps, body.weight_kg,
         )
     except ValueError:
         raise HTTPException(status_code=404, detail="Session not found")
-    return ExerciseEntrySchema(**entry)
+    return SetRunSchema(**entry)
 
 
-@router.put("/admin/clients/{client_id}/sessions/{session_id}/exercises/{exercise_id}", response_model=ExerciseEntrySchema)
+@router.put("/admin/clients/{client_id}/sessions/{session_id}/exercises/{exercise_id}", response_model=SetRunSchema)
 async def admin_update_exercise(
     client_id: int,
     session_id: int,
@@ -342,13 +342,13 @@ async def admin_update_exercise(
     body: UpdateExerciseRequest,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
+) -> SetRunSchema:
     try:
         entry = await update_exercise_run(
             db, exercise_id, session_id, client_id,
             body.name, body.sets, body.reps, body.weight_kg,
         )
-        return ExerciseEntrySchema(**entry)
+        return SetRunSchema(**entry)
     except ValueError:
         raise HTTPException(status_code=404, detail="Exercise not found")
 
