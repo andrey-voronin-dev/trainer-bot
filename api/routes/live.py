@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import get_current_user
 from api.deps import get_db_session
-from api.participants import is_trainer, resolve_participants
 from api.schemas import (
     FinishLiveResponse,
     LastSets,
@@ -20,13 +19,18 @@ from api.schemas import (
     PatchSetRequest,
     StartLiveRequest,
 )
+from bot.config import settings
 from bot.db import live
-from bot.db.models import KIND_STRENGTH, User, WorkoutSession, WorkoutSet
+from bot.db.models import User, WorkoutSession, WorkoutSet
 from bot.db.queries import load_session
 from bot.exercises import clean_name
 from bot.timefmt import utc_iso
 
 router = APIRouter()
+
+
+def _is_trainer(user: User) -> bool:
+    return user.id in settings.admin_id_set
 
 
 def _conflict(error: live.LiveError) -> HTTPException:
@@ -35,7 +39,7 @@ def _conflict(error: live.LiveError) -> HTTPException:
 
 async def _session_for(db: AsyncSession, session_id: int, user: User) -> WorkoutSession:
     ws = await load_session(db, session_id)
-    if ws is None or (ws.user_id != user.id and not is_trainer(user)):
+    if ws is None or (ws.user_id != user.id and not _is_trainer(user)):
         raise HTTPException(status_code=404, detail="Session not found")
     return ws
 
@@ -43,7 +47,7 @@ async def _session_for(db: AsyncSession, session_id: int, user: User) -> Workout
 async def _set_for(db: AsyncSession, set_id: int, user: User) -> WorkoutSet:
     workout_set = await db.get(WorkoutSet, set_id)
     owner = await db.get(WorkoutSession, workout_set.session_id) if workout_set else None
-    if owner is None or (owner.user_id != user.id and not is_trainer(user)):
+    if owner is None or (owner.user_id != user.id and not _is_trainer(user)):
         raise HTTPException(status_code=404, detail="Set not found")
     return workout_set
 
@@ -80,7 +84,7 @@ async def get_live(
     db: AsyncSession = Depends(get_db_session),
 ) -> LiveResponse | None:
     group = await live.live_group(db, current_user.id)
-    if not is_trainer(current_user):
+    if not _is_trainer(current_user):
         group = [ws for ws in group if ws.user_id == current_user.id]
     return await _live_payload(db, group) if group else None
 
@@ -91,7 +95,12 @@ async def start_live(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> LiveResponse:
-    participants = await resolve_participants(db, current_user, body.participants)
+    participants = list(dict.fromkeys(body.participants)) or [current_user.id]
+    if any(p != current_user.id for p in participants) and not _is_trainer(current_user):
+        raise HTTPException(status_code=403, detail="Only the trainer can log other people")
+    for user_id in participants:
+        if await db.get(User, user_id) is None:
+            raise HTTPException(status_code=404, detail=f"User {user_id} not found")
     running = await live.find_unfinished(db, participants, current_user.id)
     if running is not None:
         raise HTTPException(
@@ -108,7 +117,7 @@ async def start_live(
             if source.session_id is not None
             else await live.exercises_from_template(db, source.template_id)
         )
-        if found is None or (found[0] != current_user.id and not is_trainer(current_user)):
+        if found is None or (found[0] != current_user.id and not _is_trainer(current_user)):
             raise HTTPException(status_code=404, detail="Source not found")
         exercises = found[1]
 
@@ -174,8 +183,6 @@ async def record_set(
     db: AsyncSession = Depends(get_db_session),
 ) -> LiveSet:
     ws = await _session_for(db, session_id, current_user)
-    if ws.kind != KIND_STRENGTH:
-        raise HTTPException(status_code=409, detail={"message": "This workout is a note, it has no sets", "kind": ws.kind})
     values = {**body.model_dump(), "exercise": clean_name(body.exercise)}
     try:
         saved, created = await live.record_set(db, ws, values)
@@ -221,7 +228,7 @@ async def get_last_sets(
     db: AsyncSession = Depends(get_db_session),
 ) -> LastSets | None:
     person = user_id if user_id is not None else current_user.id
-    if person != current_user.id and not is_trainer(current_user):
+    if person != current_user.id and not _is_trainer(current_user):
         raise HTTPException(status_code=403, detail="Only the trainer can see other people")
     last = await live.last_sets(db, person, clean_name(exercise))
     return LastSets(**last) if last else None
@@ -233,7 +240,7 @@ async def finish_live(
     db: AsyncSession = Depends(get_db_session),
 ) -> FinishLiveResponse:
     group = await live.live_group(db, current_user.id)
-    if not is_trainer(current_user):
+    if not _is_trainer(current_user):
         group = [ws for ws in group if ws.user_id == current_user.id]
     if not group:
         raise HTTPException(status_code=404, detail="No workout in progress")

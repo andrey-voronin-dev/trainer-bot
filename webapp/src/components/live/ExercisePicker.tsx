@@ -5,20 +5,16 @@ import { findExact, searchExercises } from '../../lib/dictionary'
 
 interface Props {
   dictionary: ExerciseDictionary | null
-  takenByMe: string[]  // already in the current person's workout
-  /** Already in everybody's workout; null when one person trains (no «Всем участникам»). */
-  takenByAll: string[] | null
-  onPick: (name: string, forAll: boolean) => Promise<void>
+  taken: string[]  // already in this person's workout
+  onPick: (name: string) => Promise<void>
   onClose: () => void
   onDictionaryChange: (d: ExerciseDictionary) => void
 }
 
 /** «+ упражнение»: search the dictionary by name and synonyms (case and ё/е do not
- *  matter); «Добавить новое» saves a name with its group to custom_exercises. In a joint
- *  workout «Всем участникам» (on by default) adds the exercise to every participant. */
-export default function ExercisePicker({ dictionary, takenByMe, takenByAll, onPick, onClose, onDictionaryChange }: Props) {
+ *  matter); «Добавить новое» saves a name with its group to custom_exercises. */
+export default function ExercisePicker({ dictionary, taken, onPick, onClose, onDictionaryChange }: Props) {
   const [query, setQuery] = useState('')
-  const [forAll, setForAll] = useState(true)
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
   const [group, setGroup] = useState('')
@@ -33,14 +29,12 @@ export default function ExercisePicker({ dictionary, takenByMe, takenByAll, onPi
     setBusy(true)
     setError('')
     try {
-      await onPick(name, takenByAll !== null && forAll)
+      await onPick(name)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
       setBusy(false)
     }
   }
-
-  const taken = takenByAll !== null && forAll ? takenByAll : takenByMe
 
   async function addNew() {
     const name = newName.trim()
@@ -50,7 +44,7 @@ export default function ExercisePicker({ dictionary, takenByMe, takenByAll, onPi
     try {
       const created = await api.post<DictionaryExercise>('/api/exercises/custom', { name, group })
       if (dictionary) onDictionaryChange({ ...dictionary, exercises: [...dictionary.exercises, created] })
-      await onPick(created.name, takenByAll !== null && forAll)
+      await onPick(created.name)
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Ошибка'
       const existing = message.startsWith('409') ? findExact(items, name) : undefined
@@ -77,14 +71,6 @@ export default function ExercisePicker({ dictionary, takenByMe, takenByAll, onPi
           />
         )}
       </div>
-
-      {takenByAll !== null && (
-        <label className="live-switch">
-          <input type="checkbox" checked={forAll} onChange={e => setForAll(e.target.checked)} />
-          <span>Всем участникам</span>
-          <em>{forAll ? 'веса у каждого свои' : 'только текущему'}</em>
-        </label>
-      )}
 
       {error && <p className="form-error">{error}</p>}
 
