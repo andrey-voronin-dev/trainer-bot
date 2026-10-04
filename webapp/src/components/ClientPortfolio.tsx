@@ -4,6 +4,7 @@ import type {
   BodyWeightEntry, Booking, ClientProfile, ExercisePR,
   SessionsListResponse, WeekStats, WorkoutSession,
 } from '../api/types'
+import { confirmAction } from '../lib/telegram'
 import ExerciseProgressChart from './ExerciseProgressChart'
 import PeriodCompare from './PeriodCompare'
 import SessionCard from './SessionCard'
@@ -108,10 +109,11 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
     }
   }
 
-  async function deleteWeight(entryId: number) {
+  async function deleteWeight(entry: BodyWeightEntry) {
+    if (!(await confirmAction(`Удалить запись веса клиента ${entry.weight_kg} кг? Это нельзя отменить.`))) return
     try {
-      await api.delete(`${prefix}/bodyweight/${entryId}`)
-      setWeights(prev => prev.filter(w => w.id !== entryId))
+      await api.delete(`${prefix}/bodyweight/${entry.id}`)
+      setWeights(prev => prev.filter(w => w.id !== entry.id))
       const fresh = await api.get<ClientProfile>(`${prefix}/profile`)
       setProfile(fresh)
     } catch (e) {
@@ -265,7 +267,7 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
               <span style={{ fontSize: 13 }}>{utc(w.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'short' })}</span>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <strong style={{ color: 'var(--accent2)', fontSize: 13 }}>{w.weight_kg} кг</strong>
-                <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '0 6px', color: 'var(--accent)' }} onClick={() => deleteWeight(w.id)}>✕</button>
+                <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '0 6px', color: 'var(--accent)' }} onClick={() => deleteWeight(w)}>✕</button>
               </div>
             </div>
           ))}

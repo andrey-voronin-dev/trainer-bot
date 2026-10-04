@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api/client'
 import type { ExerciseEntry, WorkoutSession } from '../api/types'
+import { confirmAction } from '../lib/telegram'
 import ExerciseForm from './ExerciseForm'
 
 interface Props {
@@ -81,10 +82,11 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
     }
   }
 
-  async function deleteExercise(exerciseId: number) {
+  async function deleteExercise(exercise: EditEx) {
+    if (!(await confirmAction(`Удалить упражнение «${exercise.name}»? Это нельзя отменить.`))) return
     try {
-      await api.delete(`${apiPrefix}/sessions/${session.id}/exercises/${exerciseId}`)
-      setLocalExercises(prev => prev.filter(e => e.id !== exerciseId))
+      await api.delete(`${apiPrefix}/sessions/${session.id}/exercises/${exercise.id}`)
+      setLocalExercises(prev => prev.filter(e => e.id !== exercise.id))
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
     }
@@ -102,6 +104,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
   }
 
   async function deleteSession() {
+    if (!(await confirmAction(`Удалить тренировку от ${fmt(session.started_at)}? Это нельзя отменить.`))) return
     try {
       await api.delete(`${apiPrefix}/sessions/${session.id}`)
       onDeleted()
@@ -216,7 +219,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
             <button
               className="btn btn-ghost btn-sm"
               style={{ width: 'auto', padding: '2px 8px', flexShrink: 0 }}
-              onClick={() => deleteExercise(ex.id)}
+              onClick={() => deleteExercise(ex)}
             >✕</button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>

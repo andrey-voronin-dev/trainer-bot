@@ -12,7 +12,7 @@ import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
-import { tg } from '../lib/telegram'
+import { confirmAction, tg } from '../lib/telegram'
 
 const INITIAL_LIMIT = 5
 const LIMIT = 5
@@ -260,9 +260,10 @@ export default function Home() {
     }
   }
 
-  async function deleteWeight(id: number) {
-    await api.delete(`/api/bodyweight/${id}`)
-    setBwEntries(prev => prev.filter(e => e.id !== id))
+  async function deleteWeight(entry: BodyWeightEntry) {
+    if (!(await confirmAction(`Удалить запись веса ${entry.weight_kg} кг? Это нельзя отменить.`))) return
+    await api.delete(`/api/bodyweight/${entry.id}`)
+    setBwEntries(prev => prev.filter(e => e.id !== entry.id))
   }
 
   async function loadTemplates() {
@@ -311,9 +312,10 @@ export default function Home() {
     }
   }
 
-  async function deleteTemplateById(id: number) {
-    await api.delete(`/api/templates/${id}`)
-    setTemplates(prev => prev.filter(t => t.id !== id))
+  async function deleteTemplate(template: WorkoutTemplate) {
+    if (!(await confirmAction(`Удалить шаблон «${template.name}»? Это нельзя отменить.`))) return
+    await api.delete(`/api/templates/${template.id}`)
+    setTemplates(prev => prev.filter(t => t.id !== template.id))
   }
 
   function startFromTemplate(template: WorkoutTemplate) {
@@ -888,7 +890,7 @@ export default function Home() {
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="btn btn-primary btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={() => startFromTemplate(t)}>Старт</button>
                       <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => openEditTemplate(t)}>✏</button>
-                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => deleteTemplateById(t.id)}>✕</button>
+                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => deleteTemplate(t)}>✕</button>
                     </div>
                   </div>
                 </div>
@@ -1044,7 +1046,7 @@ export default function Home() {
                     {utc(e.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'short' })}
                   </span>
                   <span style={{ fontWeight: 600 }}>{e.weight_kg} кг</span>
-                  <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px', fontSize: 12 }} onClick={() => deleteWeight(e.id)}>✕</button>
+                  <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px', fontSize: 12 }} onClick={() => deleteWeight(e)}>✕</button>
                 </div>
               ))}
             </div>

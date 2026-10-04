@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { mockApi, requestedUrls } from '../test/mockApi'
+import { answerConfirm, mockApi, requestedUrls, requests } from '../test/mockApi'
 import ClientPortfolio from './ClientPortfolio'
 
 const PREFIX = '/api/admin/clients/42'
@@ -25,7 +25,8 @@ function mockClient() {
     },
     [`${PREFIX}/sessions`]: { sessions: [], has_more: false },
     [`${PREFIX}/stats/prs`]: [{ name: EXERCISE, max_weight: 90 }, { name: 'Присед', max_weight: 120 }],
-    [`${PREFIX}/bodyweight`]: [],
+    [`${PREFIX}/bodyweight`]: [{ id: 5, user_id: 42, weight_kg: 81, logged_at: '2026-09-20T08:00:00' }],
+    [`${PREFIX}/bodyweight/5`]: null,
     [`${PREFIX}/bookings`]: [],
     [`${PREFIX}/stats/exercise/${encodeURIComponent(EXERCISE)}`]: {
       exercise_name: EXERCISE,
@@ -47,6 +48,22 @@ describe('ClientPortfolio (trainer view of a client)', () => {
 
     expect(await screen.findByText(`${EXERCISE} — прогресс`)).toBeTruthy()
     expect(requestedUrls(fetchMock)).toContain(`${PREFIX}/stats/exercise/${encodeURIComponent(EXERCISE)}`)
+  })
+
+  it("asks before deleting the client's body weight entry", async () => {
+    const fetchMock = mockClient()
+    render(<ClientPortfolio clientId={42} clientName="Иван" onBack={() => {}} />)
+    const removeWeight = await screen.findByRole('button', { name: '✕' })
+    const deletes = () => requests(fetchMock).filter(r => r.startsWith('DELETE'))
+
+    const confirm = answerConfirm(false)
+    fireEvent.click(removeWeight)
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Удалить запись веса клиента 81 кг? Это нельзя отменить.'))
+    expect(deletes()).toEqual([])
+
+    answerConfirm(true)
+    fireEvent.click(removeWeight)
+    await waitFor(() => expect(deletes()).toEqual([`DELETE ${PREFIX}/bodyweight/5`]))
   })
 
   it('compares two periods of the client', async () => {
