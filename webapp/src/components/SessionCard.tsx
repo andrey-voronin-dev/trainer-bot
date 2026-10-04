@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api/client'
 import type { WorkoutSession, WorkoutSet } from '../api/types'
-import {
-  EFFORT_LABELS, exercisesWithSets, formatNumber, formatSets, isNoteWorkout, noteWorkoutText, parseNumber, setsVolume,
-} from '../lib/sets'
+import { EFFORT_LABELS, exercisesWithSets, formatNumber, formatSets, parseNumber, setsVolume } from '../lib/sets'
 import { confirmAction } from '../lib/telegram'
 import { MSK, utc } from '../lib/time'
 
@@ -130,7 +128,6 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
   }
 
   const vol = setsVolume(sets)
-  const note = isNoteWorkout(session)  // boxing and the like: the text is the workout
 
   if (!editing) {
     return (
@@ -138,7 +135,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
         <div className="flex-between mb-8">
           <span style={{ fontWeight: 600, fontSize: 14 }}>{fmt(session.started_at)}</span>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            {!!durationMin && (
+            {session.finished_at && (
               <span className="hint" style={{ fontSize: 13 }}>{durationMin} мин</span>
             )}
             <button
@@ -149,13 +146,11 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
           </div>
         </div>
 
-        {note ? (
-          <p className="session-note">{noteWorkoutText({ kind: session.kind as 'boxing' | 'other', notes: localNotes })}</p>
-        ) : localNotes && (
+        {localNotes && (
           <p className="hint mb-8" style={{ fontSize: 13, fontStyle: 'italic' }}>{localNotes}</p>
         )}
 
-        {note ? null : exercises.length > 0 ? (
+        {exercises.length > 0 ? (
           <>
             {exercises.map(ex => {
               const mark = marks.get(ex.exercise)
@@ -225,26 +220,14 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
       </div>
 
       <div className="form-group" style={{ marginBottom: 10 }}>
-        <label className="form-label" htmlFor={`session-notes-${session.id}`}>{note ? 'Что делали' : 'Заметка'}</label>
-        {note ? (
-          <textarea
-            id={`session-notes-${session.id}`}
-            className="form-input"
-            rows={3}
-            maxLength={512}
-            value={localNotes}
-            onChange={e => setLocalNotes(e.target.value)}
-          />
-        ) : (
-          <input
-            id={`session-notes-${session.id}`}
-            className="form-input"
-            value={localNotes}
-            onChange={e => setLocalNotes(e.target.value)}
-            placeholder="День ног, грудь…"
-            autoComplete="off"
-          />
-        )}
+        <label className="form-label">Заметка</label>
+        <input
+          className="form-input"
+          value={localNotes}
+          onChange={e => setLocalNotes(e.target.value)}
+          placeholder="День ног, грудь…"
+          autoComplete="off"
+        />
       </div>
 
       {exercises.map(ex => (

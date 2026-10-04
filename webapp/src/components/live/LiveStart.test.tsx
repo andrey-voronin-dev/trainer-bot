@@ -7,7 +7,7 @@ import LiveStart from './LiveStart'
 const ME = { id: 900, first_name: 'Тренер' }
 
 const finished = (id: number, user_id: number, notes: string | null, names: string[]): WorkoutSession => ({
-  id, user_id, started_at: '2026-09-25T15:00:00', finished_at: '2026-09-25T16:00:00', notes, kind: 'strength',
+  id, user_id, started_at: '2026-09-25T15:00:00', finished_at: '2026-09-25T16:00:00', notes,
   exercises: names.map((exercise, i) => ({ exercise, order: i + 1, effort: null, note: null })),
   sets: [],
 })

@@ -55,16 +55,12 @@ export interface SessionExercise {
   note: string | null
 }
 
-/** strength: logged set by set; boxing / other: a workout written as text in notes. */
-export type WorkoutKind = 'strength' | 'boxing' | 'other'
-
 export interface WorkoutSession {
   id: number
   user_id: number
   started_at: string
   finished_at: string | null
   notes: string | null
-  kind: WorkoutKind
   exercises: SessionExercise[]
   sets: WorkoutSet[]
 }

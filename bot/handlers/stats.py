@@ -22,8 +22,6 @@ from bot.timefmt import format_date_msk, to_msk
 router = Router()
 
 PAGE_SIZE = 5
-# How a workout recorded as a note (no sets) is titled in the history.
-NOTE_KIND_TITLES = {"boxing": "🥊 Бокс", "other": "📝 Другое"}
 
 
 @router.message(F.text == BTN_STATS)
@@ -157,9 +155,6 @@ async def _send_history_page(
         lines = []
         for i, ws in enumerate(sessions, start=page * PAGE_SIZE + 1):
             date_str = format_date_msk(ws.started_at)
-            if ws.kind in NOTE_KIND_TITLES:  # boxing and the like: just the text
-                lines.append(f"{i}. {date_str} — {NOTE_KIND_TITLES[ws.kind]} — {escape(ws.notes or '')}")
-                continue
             title = f'"{escape(ws.notes)}"' if ws.notes else f"#{ws.id}"
             by_exercise: dict[str, list] = {}
             for s in queries.ordered_sets(ws):

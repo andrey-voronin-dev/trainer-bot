@@ -3,19 +3,11 @@ from datetime import date as dtdate
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from bot.db import live
 from bot.db.models import User
 from bot.db.queries import count_recent_sessions, delete_session, get_recent_sessions, load_session
 from api.auth import get_current_user
 from api.deps import get_db_session
-from api.participants import resolve_participants
-from api.schemas import (
-    NoteWorkoutRequest,
-    SessionsListResponse,
-    UpdateSessionRequest,
-    WorkoutSessionSchema,
-    session_schema,
-)
+from api.schemas import SessionsListResponse, UpdateSessionRequest, WorkoutSessionSchema, session_schema
 
 router = APIRouter()
 
@@ -43,21 +35,6 @@ async def list_sessions(
         sessions=[session_schema(s) for s in sessions],
         has_more=has_more,
     )
-
-
-@router.post("/sessions/note", response_model=list[WorkoutSessionSchema], status_code=201)
-async def record_note_workout(
-    body: NoteWorkoutRequest,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db_session),
-) -> list[WorkoutSessionSchema]:
-    """Boxing or another workout as text: saved finished, one per participant."""
-    notes = body.notes.strip()
-    if not notes:
-        raise HTTPException(status_code=422, detail="notes must not be blank")
-    participants = await resolve_participants(db, current_user, body.participants)
-    created = await live.record_note_workout(db, current_user.id, participants, body.kind, notes)
-    return [session_schema(ws) for ws in created]
 
 
 @router.patch("/sessions/{session_id}", response_model=WorkoutSessionSchema)

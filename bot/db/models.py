@@ -8,10 +8,6 @@ class Base(DeclarativeBase):
     pass
 
 
-KIND_STRENGTH = "strength"
-NOTE_KINDS = ("boxing", "other")  # workouts recorded as a note, without sets
-
-
 class User(Base):
     __tablename__ = "users"
 
@@ -39,9 +35,6 @@ class WorkoutSession(Base):
     joint_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
     # Who logged it: the trainer when logging for a client, otherwise the person.
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    # "strength": logged set by set; "boxing" / "other": a note in `notes`, saved finished
-    # and without sets. Only strength workouts count towards volume and records.
-    kind: Mapped[str] = mapped_column(String(16), default=KIND_STRENGTH, server_default=KIND_STRENGTH)
 
     user: Mapped["User"] = relationship(back_populates="sessions")
     sets: Mapped[list["WorkoutSet"]] = relationship(

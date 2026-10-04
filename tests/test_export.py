@@ -1,5 +1,5 @@
-"""Spec 4, export contract (trena-export v2): the only link to the external base,
-whose importer checks keys and types. Values are raw. v2 = v1 + sessions[].kind."""
+"""Spec 4, export contract (trena-export v1): the only link to the external base,
+whose importer checks keys and types. Values are raw."""
 import io
 import json
 import zipfile
@@ -16,7 +16,7 @@ ANNA = 11
 
 TOP_KEYS = {"format", "version", "generated_at", "from", "to", "people", "sessions", "sets",
             "exercise_notes", "bodyweight", "food", "food_days"}
-SESSION_KEYS = {"id", "tg_id", "date", "started_at", "finished_at", "joint_id", "created_by", "note", "kind"}
+SESSION_KEYS = {"id", "tg_id", "date", "started_at", "finished_at", "joint_id", "created_by", "note"}
 SET_KEYS = {"id", "session_id", "exercise", "custom", "order", "set_no", "weight", "per_side", "reps",
             "side", "warmup", "rpe", "created_at", "updated_at"}
 
@@ -49,15 +49,13 @@ async def test_export_follows_the_contract(api, session_factory):
         joint_id="j-1", created_by=ADMIN_ID, notes="ноги")
     running = await add_session(session_factory, ANNA, [{"exercise": "Жим лёжа", "weight_kg": 40, "reps": 8}],
                                 started_at=datetime(2026, 10, 4, 17, 0), finished=False)
-    boxing = await add_session(session_factory, ANNA, [], started_at=datetime(2026, 10, 2, 15, 0),
-                               kind="boxing", notes="3 раунда на мешке")
     await _log_weight(session_factory, ANNA, 77.4, datetime(2026, 10, 3, 22, 0))
 
     async with session_factory() as s:
         data = await build_export_data(s, 14, now=NOW)
 
     assert set(data) == TOP_KEYS
-    assert (data["format"], data["version"], data["generated_at"]) == ("trena-export", 2, "2026-10-04T18:00:00Z")
+    assert (data["format"], data["version"], data["generated_at"]) == ("trena-export", 1, "2026-10-04T18:00:00Z")
     assert (data["from"], data["to"]) == ("2026-09-20", "2026-10-04")
     assert (data["food"], data["food_days"]) == ([], [])
     assert data["people"] == [
@@ -70,10 +68,7 @@ async def test_export_follows_the_contract(api, session_factory):
     assert sessions[late] == {
         "id": late, "tg_id": ANNA, "date": "2026-10-04", "started_at": "2026-10-03T21:30:00Z",
         "finished_at": "2026-10-03T22:30:00Z", "joint_id": "j-1", "created_by": ADMIN_ID, "note": "ноги",
-        "kind": "strength",
     }
-    assert (sessions[boxing]["kind"], sessions[boxing]["note"]) == ("boxing", "3 раунда на мешке")
-    assert not [s for s in data["sets"] if s["session_id"] == boxing]
     assert sessions[running]["finished_at"] is None  # unfinished workouts are exported too
     assert sessions[running]["joint_id"] is None  # empty values are null, not missing
 

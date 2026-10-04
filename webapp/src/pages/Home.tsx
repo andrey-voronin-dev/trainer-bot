@@ -12,10 +12,9 @@ import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
-import NoteWorkout from '../components/live/NoteWorkout'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
-import { isNoteWorkout, noteWorkoutText, sessionVolume } from '../lib/sets'
+import { sessionVolume } from '../lib/sets'
 import { confirmAction, tg } from '../lib/telegram'
 import { mskTime } from '../lib/time'
 
@@ -98,7 +97,7 @@ export default function Home() {
 
   // Workout in progress: kept on the server, this is only what the screen shows
   const [live, setLive] = useState<Live | null>(null)
-  const [liveView, setLiveView] = useState<null | 'start' | 'live' | 'note'>(null)
+  const [liveView, setLiveView] = useState<null | 'start' | 'live'>(null)
   const [presetTemplate, setPresetTemplate] = useState<WorkoutTemplate | null>(null)
 
   // Admin state
@@ -342,10 +341,6 @@ export default function Home() {
 
   async function workoutFinished() {
     setLive(null)
-    await workoutSaved()
-  }
-
-  async function workoutSaved() {
     setLiveView(null)
     setWeekOffset(0)
     setSelectedBarDay(null)
@@ -549,14 +544,6 @@ export default function Home() {
       {liveView === 'live' && live && user && (
         <LiveWorkout initial={live} meId={user.id} onClose={closeWorkout} onFinished={workoutFinished} />
       )}
-      {liveView === 'note' && user && (
-        <NoteWorkout
-          me={{ id: user.id, first_name: user.first_name }}
-          isTrainer={user.is_admin}
-          onSaved={workoutSaved}
-          onClose={() => setLiveView(null)}
-        />
-      )}
 
       {templatePanel && (
         <div className="workout-panel">
@@ -674,9 +661,6 @@ export default function Home() {
                 {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
               </span>
             </button>
-            <button className="live-cta-note" onClick={() => setLiveView('note')}>
-              🥊 Записать бокс / другое
-            </button>
 
             <div style={{ position: 'relative', zIndex: 1, marginTop: 8 }}>
               <div className="flex-between" style={{ marginBottom: 6 }}>
@@ -787,12 +771,8 @@ export default function Home() {
                 <div className="idle-stat">
                   <span>Последняя</span>
                   <strong style={{ fontSize: 12, lineHeight: 1.3 }}>
-                    {isNoteWorkout(sessions[0]) ? noteWorkoutText(sessions[0]) : (
-                      <>
-                        {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
-                        <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString()} кг</em>
-                      </>
-                    )}
+                    {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
+                    <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString()} кг</em>
                   </strong>
                 </div>
               )}
