@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from bot.db.models import WorkoutSession, WorkoutSet
+from bot.db.models import SessionExercise, WorkoutSession, WorkoutSet
 from conftest import ADMIN_ID, add_session, tma_auth
 
 TRAINER = tma_auth(ADMIN_ID, "Тренер")
@@ -244,3 +244,55 @@ async def test_client_finishes_only_their_own_part(api, people, session_factory)
 
     assert finished.json() == {"finished": [anna_sid], "deleted": []}
     assert [s["session_id"] for s in (await api.get("/api/live", headers=TRAINER)).json()["sessions"]] == [boris_sid]
+
+
+# --- removing an exercise, deleting the workout ---------------------------
+
+async def test_remove_an_exercise_together_with_its_sets(api, people, session_factory):
+    sid = (await api.post("/api/live", json={}, headers=AS_ANNA)).json()["sessions"][0]["session_id"]
+    for name in ("Присед", "Жим лёжа", "Выпады"):
+        await api.post(f"/api/live/sessions/{sid}/exercises", json={"exercise": name}, headers=AS_ANNA)
+    await api.post(f"/api/live/sessions/{sid}/sets", json=_set("r1", "Жим лёжа"), headers=AS_ANNA)
+    await api.post(f"/api/live/sessions/{sid}/sets", json=_set("r2", "Жим лёжа", set_no=2), headers=AS_ANNA)
+    await api.post(f"/api/live/sessions/{sid}/sets", json=_set("r3", "Присед"), headers=AS_ANNA)
+
+    assert (await api.delete(f"/api/live/sessions/{sid}/exercises/Жим лёжа", headers=AS_BORIS)).status_code == 404
+    removed = await api.delete(f"/api/live/sessions/{sid}/exercises/Жим лёжа", headers=AS_ANNA)
+
+    assert removed.status_code == 200
+    assert [(e["exercise"], e["order"]) for e in removed.json()["exercises"]] == [("Присед", 1), ("Выпады", 2)]
+    assert await _count(session_factory, WorkoutSet, WorkoutSet.exercise == "Жим лёжа") == 0
+    assert await _count(session_factory, WorkoutSet, WorkoutSet.exercise == "Присед") == 1  # others keep theirs
+    missing = await api.delete(f"/api/live/sessions/{sid}/exercises/Жим лёжа", headers=AS_ANNA)
+    assert missing.status_code == 404
+
+
+async def test_trainer_deletes_the_whole_workout_but_not_finished_ones(api, people, session_factory):
+    earlier = await add_session(session_factory, ANNA, [{"exercise": "Присед", "weight_kg": 40, "reps": 10}])
+    body = (await api.post("/api/live", json={"participants": [ADMIN_ID, ANNA, BORIS]}, headers=TRAINER)).json()
+    for s in body["sessions"]:
+        await api.post(f"/api/live/sessions/{s['session_id']}/sets", json=_set(f"d{s['session_id']}"), headers=TRAINER)
+
+    response = await api.delete("/api/live", headers=TRAINER)
+
+    assert response.status_code == 204
+    assert (await api.get("/api/live", headers=TRAINER)).json() is None
+    async with session_factory() as s:
+        left = (await s.execute(select(WorkoutSession.id))).scalars().all()
+    assert left == [earlier]  # the finished workout is untouched
+    assert await _count(session_factory, WorkoutSet) == 1  # only its set is left
+    assert await _count(session_factory, SessionExercise) == 1
+    assert (await api.delete("/api/live", headers=TRAINER)).status_code == 404
+
+
+async def test_client_deletes_only_their_own_part(api, people, session_factory):
+    body = (await api.post("/api/live", json={"participants": [ANNA, BORIS]}, headers=TRAINER)).json()
+    anna_sid, boris_sid = (s["session_id"] for s in body["sessions"])
+    await api.post(f"/api/live/sessions/{anna_sid}/sets", json=_set("c1"), headers=AS_ANNA)
+
+    assert (await api.delete("/api/live", headers=AS_ANNA)).status_code == 204
+
+    assert (await api.get("/api/live", headers=AS_ANNA)).json() is None
+    still = (await api.get("/api/live", headers=TRAINER)).json()
+    assert [s["session_id"] for s in still["sessions"]] == [boris_sid]
+    assert await _count(session_factory, WorkoutSet) == 0

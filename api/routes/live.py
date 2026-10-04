@@ -147,6 +147,23 @@ async def reorder_live_exercises(
     return await _session_payload(db, ws)
 
 
+@router.delete("/live/sessions/{session_id}/exercises/{exercise}", response_model=LiveSessionSchema)
+async def remove_live_exercise(
+    session_id: int,
+    exercise: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> LiveSessionSchema:
+    """The exercise and its recorded sets: the app asks before it calls this."""
+    ws = await _session_for(db, session_id, current_user)
+    try:
+        live.remove_exercise(ws, exercise)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Exercise not in this workout")
+    await db.flush()
+    return await _session_payload(db, ws)
+
+
 @router.patch("/live/sessions/{session_id}/exercises/{exercise}", response_model=LiveSessionSchema)
 async def mark_live_exercise(
     session_id: int,
@@ -225,6 +242,21 @@ async def get_last_sets(
         raise HTTPException(status_code=403, detail="Only the trainer can see other people")
     last = await live.last_sets(db, person, clean_name(exercise))
     return LastSets(**last) if last else None
+
+
+@router.delete("/live", status_code=204)
+async def delete_live(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> None:
+    """The workout in progress goes away unfinished: the trainer's for every participant,
+    a client's only their own part. Finished workouts are not touched."""
+    group = await live.live_group(db, current_user.id)
+    if not is_trainer(current_user):
+        group = [ws for ws in group if ws.user_id == current_user.id]
+    if not group:
+        raise HTTPException(status_code=404, detail="No workout in progress")
+    await live.delete_unfinished(db, group)
 
 
 @router.post("/live/finish", response_model=FinishLiveResponse)

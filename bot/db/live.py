@@ -141,6 +141,33 @@ def reorder_exercises(ws: WorkoutSession, names: list[str]) -> None:
         listed[name].order = order
 
 
+def remove_exercise(ws: WorkoutSession, name: str) -> int:
+    """«Убрать упражнение», confirmed in the app: the exercise goes together with its
+    recorded sets. Returns how many sets went; KeyError if it is not in the session."""
+    se = next((e for e in ws.exercise_list if e.exercise == name), None)
+    if se is None:
+        raise KeyError(name)
+    sets = [s for s in ws.sets if s.exercise == name]
+    ws.exercise_list.remove(se)
+    for s in sets:
+        ws.sets.remove(s)
+    for order, rest in enumerate(sorted(ws.exercise_list, key=lambda e: (e.order, e.id or 0)), start=1):
+        rest.order = order
+    return len(sets)
+
+
+async def delete_unfinished(session: AsyncSession, sessions: list[WorkoutSession]) -> list[int]:
+    """«Удалить тренировку»: the sessions go with their sets and exercise lists, as if the
+    workout had never been started. A finished session is never deleted here."""
+    deleted = []
+    for ws in sessions:
+        if ws.finished_at is None:
+            deleted.append(ws.id)
+            await session.delete(ws)
+    await session.flush()
+    return deleted
+
+
 async def record_set(session: AsyncSession, ws: WorkoutSession, values: dict) -> tuple[WorkoutSet, bool]:
     """Save a set; a repeated request with the same client_uid returns the stored set.
     Returns (set, created)."""
