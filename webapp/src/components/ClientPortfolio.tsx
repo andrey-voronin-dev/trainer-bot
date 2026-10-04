@@ -4,6 +4,9 @@ import type {
   BodyWeightEntry, Booking, ClientProfile, ExercisePR,
   SessionsListResponse, WeekStats, WorkoutSession,
 } from '../api/types'
+import { confirmAction } from '../lib/telegram'
+import ExerciseProgressChart from './ExerciseProgressChart'
+import PeriodCompare from './PeriodCompare'
 import SessionCard from './SessionCard'
 
 interface Props {
@@ -43,6 +46,7 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
   const [prs, setPrs] = useState<ExercisePR[]>([])
   const [weights, setWeights] = useState<BodyWeightEntry[]>([])
   const [bookings, setBookings] = useState<Booking[]>([])
+  const [selectedEx, setSelectedEx] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -105,10 +109,11 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
     }
   }
 
-  async function deleteWeight(entryId: number) {
+  async function deleteWeight(entry: BodyWeightEntry) {
+    if (!(await confirmAction(`Удалить запись веса клиента ${entry.weight_kg} кг? Это нельзя отменить.`))) return
     try {
-      await api.delete(`${prefix}/bodyweight/${entryId}`)
-      setWeights(prev => prev.filter(w => w.id !== entryId))
+      await api.delete(`${prefix}/bodyweight/${entry.id}`)
+      setWeights(prev => prev.filter(w => w.id !== entry.id))
       const fresh = await api.get<ClientProfile>(`${prefix}/profile`)
       setProfile(fresh)
     } catch (e) {
@@ -230,16 +235,27 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
       {prs.length > 0 && (
         <>
           <h3 className="section-heading" style={{ fontSize: 14 }}>Рекорды</h3>
+          <p className="hint" style={{ fontSize: 12, margin: '0 0 6px' }}>Нажми на упражнение, чтобы увидеть график прогресса</p>
           <div className="card mb-12 pr-list">
             {prs.slice(0, 8).map(pr => (
-              <div key={pr.name} className="pr-row">
+              <button
+                key={pr.name}
+                className={`pr-row ${selectedEx === pr.name ? 'is-selected' : ''}`}
+                onClick={() => setSelectedEx(pr.name)}
+              >
                 <span style={{ fontSize: 13 }}>{pr.name}</span>
                 <strong style={{ color: 'var(--accent2)', fontSize: 13 }}>{pr.max_weight} кг</strong>
-              </div>
+              </button>
             ))}
           </div>
+          {selectedEx && <ExerciseProgressChart apiPrefix={prefix} exerciseName={selectedEx} />}
         </>
       )}
+
+      <h3 className="section-heading" style={{ fontSize: 14 }}>Сравнение периодов</h3>
+      <div className="mb-12">
+        <PeriodCompare apiPrefix={prefix} />
+      </div>
 
       <h3 className="section-heading" style={{ fontSize: 14 }}>Вес тела</h3>
       {weights.length === 0 ? (
@@ -251,7 +267,7 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
               <span style={{ fontSize: 13 }}>{utc(w.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'short' })}</span>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <strong style={{ color: 'var(--accent2)', fontSize: 13 }}>{w.weight_kg} кг</strong>
-                <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '0 6px', color: 'var(--accent)' }} onClick={() => deleteWeight(w.id)}>✕</button>
+                <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '0 6px', color: 'var(--accent)' }} onClick={() => deleteWeight(w)}>✕</button>
               </div>
             </div>
           ))}

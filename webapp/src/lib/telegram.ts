@@ -22,6 +22,8 @@ interface TelegramWebApp {
   exitFullscreen?(): void
   isFullscreen?: boolean
   disableVerticalSwipes?(): void
+  isVersionAtLeast?(version: string): boolean
+  showConfirm?(message: string, callback: (confirmed: boolean) => void): void
   initData: string
   initDataUnsafe: {
     user?: { id: number; first_name: string; last_name?: string; username?: string }
@@ -64,6 +66,16 @@ export const tg: TelegramWebApp | undefined = window.Telegram?.WebApp
 
 export function getInitData(): string {
   return tg?.initData ?? ''
+}
+
+/** Asks before an irreversible action: Telegram's native dialog (Bot API 6.2+),
+ *  the browser's confirm() outside Telegram or in older clients. */
+export function confirmAction(message: string): Promise<boolean> {
+  const webApp = window.Telegram?.WebApp
+  if (webApp?.showConfirm && webApp.isVersionAtLeast?.('6.2')) {
+    return new Promise(resolve => webApp.showConfirm!(message, resolve))
+  }
+  return Promise.resolve(window.confirm(message))
 }
 
 export function applyTheme(): void {

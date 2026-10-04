@@ -3,15 +3,6 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class UserSchema(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    username: str | None
-    first_name: str
-    created_at: datetime
-
-
 class ExerciseEntrySchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -45,8 +36,18 @@ class BodyWeightEntrySchema(BaseModel):
 
 # --- Request bodies ---
 
+class NewSessionExercise(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    sets: int = Field(ge=1, le=100)
+    reps: int = Field(ge=1, le=1000)
+    weight_kg: float = Field(ge=0, le=1000)
+
+
 class CreateSessionRequest(BaseModel):
+    """A whole finished workout; it is saved in one transaction."""
     notes: str | None = Field(default=None, max_length=512)
+    duration_min: int | None = Field(default=None, ge=1, le=1440)
+    exercises: list[NewSessionExercise] = Field(default=[], max_length=100)
 
 
 class AddExerciseRequest(BaseModel):

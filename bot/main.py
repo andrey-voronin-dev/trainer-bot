@@ -4,10 +4,10 @@ import logging
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.fsm.storage.memory import MemoryStorage
 
 from bot.config import settings
-from bot.db.base import init_db
+from bot.db.base import async_session_factory, init_db
+from bot.fsm_storage import DbStorage
 from bot.handlers import admin, bodyweight, common, stats, workout
 from bot.middlewares.db import DbSessionMiddleware
 
@@ -17,7 +17,7 @@ def build_dispatcher_and_bot() -> tuple[Bot, Dispatcher]:
         token=settings.bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher(storage=MemoryStorage())
+    dp = Dispatcher(storage=DbStorage(async_session_factory))
     dp.update.middleware(DbSessionMiddleware())
     # cancel handler must be registered first to intercept any FSM state
     dp.include_router(common.router)

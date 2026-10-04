@@ -91,6 +91,16 @@ class WorkoutTemplate(Base):
     )
 
 
+class FsmRecord(Base):
+    """aiogram FSM state and data of one chat, so a dialog survives a bot restart."""
+
+    __tablename__ = "fsm_states"
+
+    key: Mapped[str] = mapped_column(String(255), primary_key=True)
+    state: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    data: Mapped[str] = mapped_column(Text, default="{}")  # JSON
+
+
 class TemplateExercise(Base):
     __tablename__ = "template_exercises"
 

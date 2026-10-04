@@ -1,3 +1,5 @@
+import hashlib
+
 from aiogram.filters.callback_data import CallbackData
 from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
@@ -13,7 +15,7 @@ class StatsAction(CallbackData, prefix="stats"):
 
 
 class ExerciseChartAction(CallbackData, prefix="exch"):
-    name: str
+    key: str
 
 
 def add_more_or_finish_kb() -> InlineKeyboardMarkup:
@@ -33,22 +35,22 @@ def stats_menu_kb() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-# Telegram callback_data limit is 64 bytes total. Prefix "exch:" + name must fit.
-# Truncate exercise names for the callback payload; queries use a LIKE prefix match.
-_EXERCISE_NAME_CB_LIMIT = 50
+def exercise_key(name: str) -> str:
+    """Short fixed-size id of an exercise name for callback_data.
+
+    Telegram limits callback_data to 64 bytes, and a Cyrillic letter takes 2 bytes,
+    so the name itself does not fit; it may also contain the ':' separator.
+    The handler maps the key back to the exact name among the user's exercises.
+    """
+    return hashlib.sha1(name.encode()).hexdigest()[:16]
 
 
 def exercise_chart_kb(names: list[str]) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    seen: set[str] = set()
-    for full_name in names:
-        cb_name = full_name[:_EXERCISE_NAME_CB_LIMIT]
-        if cb_name in seen:
-            continue
-        seen.add(cb_name)
+    for name in dict.fromkeys(names):
         builder.button(
-            text=f"📈 {full_name}",
-            callback_data=ExerciseChartAction(name=cb_name),
+            text=f"📈 {name}",
+            callback_data=ExerciseChartAction(key=exercise_key(name)),
         )
     builder.adjust(1)
     return builder.as_markup()

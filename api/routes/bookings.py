@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime
+from html import escape
 
 from aiogram import Bot
 from fastapi import APIRouter, Depends, HTTPException
@@ -16,9 +17,15 @@ from bot.db.queries import (
     get_booked_slots_for_date,
     get_user_bookings,
 )
+from bot.timefmt import format_slot_msk
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _user_display(user: User) -> str:
+    # The bot sends messages with parse_mode=HTML, so user-supplied names must be escaped.
+    return escape(f"@{user.username}" if user.username else user.first_name)
 
 
 @router.get("/bookings/availability", response_model=AvailabilityResponse)
@@ -70,12 +77,10 @@ async def book_slot(
         raise HTTPException(status_code=409, detail="This slot is already taken")
 
     if settings.trainer_id:
-        slot_str = slot_time.strftime("%d %b %Y %H:%M UTC")
-        user_display = f"@{current_user.username}" if current_user.username else current_user.first_name
         try:
             await bot.send_message(
                 settings.trainer_id,
-                f"New booking: {user_display} — {slot_str}",
+                f"Новая запись: {_user_display(current_user)} — {format_slot_msk(slot_time)}",
             )
         except Exception:
             log.warning("Could not notify trainer about new booking")
@@ -105,12 +110,10 @@ async def cancel_booking_route(
         raise HTTPException(status_code=404, detail="Booking not found")
 
     if settings.trainer_id:
-        slot_str = booking.slot_time.strftime("%d %b %Y %H:%M UTC")
-        user_display = f"@{current_user.username}" if current_user.username else current_user.first_name
         try:
             await bot.send_message(
                 settings.trainer_id,
-                f"Booking cancelled: {user_display} — {slot_str}",
+                f"Запись отменена: {_user_display(current_user)} — {format_slot_msk(booking.slot_time)}",
             )
         except Exception:
             log.warning("Could not notify trainer about cancellation")

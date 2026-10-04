@@ -1,11 +1,15 @@
 import { getInitData } from '../lib/telegram'
 
-const DEV_USER_ID = 1051956469
+// Opening the app in a plain browser (no Telegram initData) works only on the Vite dev
+// server: set VITE_DEV_USER_ID in webapp/.env.local and run the backend with DEV_MODE=true.
+// Production builds never send the dev header.
+const DEV_USER_ID = import.meta.env.DEV ? import.meta.env.VITE_DEV_USER_ID : undefined
 
-function getAuthHeader(): string {
+function authHeaders(): Record<string, string> {
   const initData = getInitData()
-  if (initData) return `tma ${initData}`
-  return `dev ${DEV_USER_ID}`
+  if (initData) return { Authorization: `tma ${initData}` }
+  if (DEV_USER_ID) return { Authorization: `dev ${DEV_USER_ID}` }
+  return {}
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -13,7 +17,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     method,
     headers: {
       'Content-Type': 'application/json',
-      Authorization: getAuthHeader(),
+      ...authHeaders(),
     },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
@@ -27,7 +31,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 async function requestNoBody(method: string, path: string): Promise<void> {
   const res = await fetch(path, {
     method,
-    headers: { Authorization: getAuthHeader() },
+    headers: authHeaders(),
   })
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText)

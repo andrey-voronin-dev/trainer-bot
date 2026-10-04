@@ -1,0 +1,62 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { answerConfirm, mockApi, requests } from '../test/mockApi'
+import Home from './Home'
+
+function mockAthlete() {
+  return mockApi({
+    '/api/auth/me': {
+      id: 1, username: null, first_name: 'Анна', created_at: '2026-01-01T00:00:00',
+      is_admin: false, favorite_exercises: [],
+    },
+    '/api/sessions': { sessions: [], has_more: false },
+    '/api/bodyweight': [{ id: 5, user_id: 1, weight_kg: 70.5, logged_at: '2026-09-20T08:00:00' }],
+    '/api/stats/prs': [],
+    '/api/stats/week': {
+      days: Array.from({ length: 7 }, (_, i) => ({ weekday: i, duration_min: 0, sessions_count: 0 })),
+      total_volume_week: 0, total_sessions_week: 0, week_start_iso: '2026-09-28',
+    },
+    '/api/bookings/my': [],
+    '/api/bookings/availability': { date: '2026-10-04', booked_slots: [], working_hours_start: 5, working_hours_end: 19 },
+    '/api/templates': [{ id: 3, user_id: 1, name: 'Ноги', created_at: '2026-09-01T00:00:00', exercises: [] }],
+    '/api/bodyweight/5': null,
+    '/api/templates/3': null,
+  })
+}
+
+const deletes = (fetchMock: ReturnType<typeof mockApi>) => requests(fetchMock).filter(r => r.startsWith('DELETE'))
+
+describe('Home deletions ask first', () => {
+  it('asks before deleting a workout template', async () => {
+    const fetchMock = mockAthlete()
+    render(<Home />)
+    const removeTemplate = await screen.findByRole('button', { name: '✕' })
+
+    const confirm = answerConfirm(false)
+    fireEvent.click(removeTemplate)
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Удалить шаблон «Ноги»? Это нельзя отменить.'))
+    expect(deletes(fetchMock)).toEqual([])
+    expect(screen.getByText('Ноги')).toBeTruthy()
+
+    answerConfirm(true)
+    fireEvent.click(removeTemplate)
+    await waitFor(() => expect(screen.queryByText('Ноги')).toBeNull())
+    expect(deletes(fetchMock)).toEqual(['DELETE /api/templates/3'])
+  })
+
+  it('asks before deleting a body weight entry', async () => {
+    const fetchMock = mockAthlete()
+    render(<Home />)
+    fireEvent.click(await screen.findByRole('button', { name: /Тело/ }))
+    const removeWeight = await screen.findByRole('button', { name: '✕' })
+
+    const confirm = answerConfirm(false)
+    fireEvent.click(removeWeight)
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Удалить запись веса 70.5 кг? Это нельзя отменить.'))
+    expect(deletes(fetchMock)).toEqual([])
+
+    answerConfirm(true)
+    fireEvent.click(removeWeight)
+    await waitFor(() => expect(deletes(fetchMock)).toEqual(['DELETE /api/bodyweight/5']))
+  })
+})

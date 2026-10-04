@@ -19,11 +19,6 @@ def parse_favorites(raw: str | None) -> list[str]:
         return []
 
 
-async def get_user_favorites(session: AsyncSession, user_id: int) -> list[str]:
-    user = await session.get(User, user_id)
-    return parse_favorites(user.favorite_exercises if user else None)
-
-
 async def update_user_favorites(session: AsyncSession, user_id: int, exercises: list[str]) -> list[str]:
     user = await session.get(User, user_id)
     if user:
@@ -50,19 +45,25 @@ async def get_or_create_user(
     return user
 
 
-async def create_workout_session(
-    session: AsyncSession, user_id: int, notes: str | None
+async def create_finished_session(
+    session: AsyncSession,
+    user_id: int,
+    notes: str | None,
+    started_at: datetime,
+    finished_at: datetime,
+    exercises: list[dict],
 ) -> WorkoutSession:
-    ws = WorkoutSession(user_id=user_id, notes=notes, started_at=datetime.utcnow())
+    """Save a whole workout at once. Nothing is written until the workout is finished,
+    so an abandoned or failed save leaves no unfinished session in the database.
+    exercises: dicts with name, sets, reps, weight_kg; order is their position."""
+    ws = WorkoutSession(user_id=user_id, notes=notes, started_at=started_at, finished_at=finished_at)
+    ws.exercises = [
+        ExerciseEntry(name=ex["name"], sets=ex["sets"], reps=ex["reps"], weight_kg=ex["weight_kg"], order=i)
+        for i, ex in enumerate(exercises)
+    ]
     session.add(ws)
     await session.flush()
     return ws
-
-
-async def close_workout_session(session: AsyncSession, session_id: int) -> None:
-    ws = await session.get(WorkoutSession, session_id)
-    if ws:
-        ws.finished_at = datetime.utcnow()
 
 
 async def add_exercise(
@@ -217,44 +218,23 @@ async def get_global_stats(session: AsyncSession) -> dict:
 async def get_bodyweight_series(
     session: AsyncSession, user_id: int, limit: int = 60
 ) -> list[BodyWeightEntry]:
+    """The latest `limit` entries, oldest first (chart order)."""
     result = await session.execute(
         select(BodyWeightEntry)
         .where(BodyWeightEntry.user_id == user_id)
-        .order_by(BodyWeightEntry.logged_at.asc())
+        .order_by(BodyWeightEntry.logged_at.desc(), BodyWeightEntry.id.desc())
         .limit(limit)
     )
-    return list(result.scalars().all())
-
-
-async def get_volume_per_session(
-    session: AsyncSession, user_id: int, limit: int = 20
-) -> list[tuple[datetime, float]]:
-    stmt = (
-        select(
-            WorkoutSession.started_at,
-            func.coalesce(
-                func.sum(
-                    ExerciseEntry.sets * ExerciseEntry.reps * ExerciseEntry.weight_kg
-                ),
-                0.0,
-            ).label("volume"),
-        )
-        .join(ExerciseEntry, ExerciseEntry.session_id == WorkoutSession.id)
-        .where(WorkoutSession.user_id == user_id)
-        .group_by(WorkoutSession.id)
-        .order_by(WorkoutSession.started_at.asc())
-        .limit(limit)
-    )
-    result = await session.execute(stmt)
-    return [(row.started_at, float(row.volume)) for row in result]
+    return list(reversed(result.scalars().all()))
 
 
 async def get_exercise_progress(
     session: AsyncSession, user_id: int, exercise_name_prefix: str, limit: int = 30
 ) -> tuple[str | None, list[tuple[datetime, float]]]:
-    """Return (resolved_name, rows). Matches by `name LIKE prefix || '%'` to support
-    truncated callback_data names. resolved_name is the first concrete exercise name
-    the prefix matches (or None if nothing matches)."""
+    """Return (resolved_name, rows). Matches by `name LIKE prefix || '%'`, an exact
+    name match wins over longer names sharing the prefix ("Жим" vs "Жим лёжа").
+    resolved_name is None if nothing matches. rows are the latest `limit` sessions,
+    oldest first."""
     name_stmt = (
         select(ExerciseEntry.name)
         .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
@@ -262,6 +242,7 @@ async def get_exercise_progress(
             WorkoutSession.user_id == user_id,
             ExerciseEntry.name.like(exercise_name_prefix + "%"),
         )
+        .order_by((ExerciseEntry.name == exercise_name_prefix).desc())
         .limit(1)
     )
     resolved = (await session.execute(name_stmt)).scalar_one_or_none()
@@ -279,11 +260,13 @@ async def get_exercise_progress(
             ExerciseEntry.name == resolved,
         )
         .group_by(WorkoutSession.id)
-        .order_by(WorkoutSession.started_at.asc())
+        .order_by(WorkoutSession.started_at.desc())
         .limit(limit)
     )
     result = await session.execute(stmt)
-    return resolved, [(row.started_at, float(row.max_weight)) for row in result]
+    rows = [(row.started_at, float(row.max_weight)) for row in result]
+    rows.reverse()
+    return resolved, rows
 
 
 async def get_top_users_by_sessions(
@@ -590,21 +573,6 @@ async def get_period_stats(
 
 
 # --- Session/exercise edit queries ---
-
-async def update_session_notes(
-    session: AsyncSession, session_id: int, user_id: int, notes: str | None
-) -> WorkoutSession:
-    result = await session.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_id, WorkoutSession.user_id == user_id)
-        .options(selectinload(WorkoutSession.exercises))
-    )
-    ws = result.scalar_one_or_none()
-    if ws is None:
-        raise ValueError("not_found")
-    ws.notes = notes
-    return ws
-
 
 async def update_exercise(
     session: AsyncSession,
