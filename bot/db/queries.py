@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from bot.db.models import (
+    KIND_STRENGTH,
     Booking,
     BodyWeightEntry,
     TemplateExercise,
@@ -19,9 +20,10 @@ from bot.db.models import (
 
 # Numbers derived from sets: warm-up sets do not count, and a weight entered per side
 # counts twice (both sides are lifted). Only finished sessions count: an unfinished
-# one is a workout in progress.
+# one is a workout in progress. Only strength workouts count (boxing and the like are
+# notes); WORKING_SET therefore needs WorkoutSession joined.
 EFFECTIVE_WEIGHT = case((WorkoutSet.per_side, WorkoutSet.weight_kg * 2), else_=WorkoutSet.weight_kg)
-WORKING_SET = WorkoutSet.warmup.is_(False)
+WORKING_SET = and_(WorkoutSet.warmup.is_(False), WorkoutSession.kind == KIND_STRENGTH)
 VOLUME = func.coalesce(func.sum(EFFECTIVE_WEIGHT * WorkoutSet.reps), 0.0)
 FINISHED = WorkoutSession.finished_at.isnot(None)
 
