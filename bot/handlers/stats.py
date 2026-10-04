@@ -16,6 +16,7 @@ from bot.keyboards.inline import (
     stats_menu_kb,
 )
 from bot.keyboards.reply import BTN_HISTORY, BTN_STATS
+from bot.timefmt import format_date_msk, to_msk
 
 router = Router()
 
@@ -71,12 +72,12 @@ async def cb_bodyweight_trend(callback: CallbackQuery, session: AsyncSession) ->
         e = entries[0]
         await callback.message.answer(
             f"📈 <b>Вес тела</b>\n\nПока только одна запись: "
-            f"{e.logged_at.strftime('%d.%m.%Y')} — {e.weight_kg} кг.\n"
+            f"{format_date_msk(e.logged_at)} — {e.weight_kg} кг.\n"
             "Добавь ещё пару — построю график."
         )
         await callback.answer()
         return
-    png = charts.render_bodyweight(entries)
+    png = charts.render_bodyweight([(to_msk(e.logged_at), e.weight_kg) for e in entries])
     await callback.message.answer_photo(
         BufferedInputFile(png, "bodyweight.png"),
         caption="📈 Динамика веса тела",
@@ -123,12 +124,12 @@ async def cb_exercise_chart(
         d, w = rows[0]
         await callback.message.answer(
             f"🏋️ <b>{escape(name)}</b>\n\nПока только одна тренировка: "
-            f"{d.strftime('%d.%m.%Y')} — {w} кг.\n"
+            f"{format_date_msk(d)} — {w} кг.\n"
             "Сделай ещё — построю график."
         )
         await callback.answer()
         return
-    png = charts.render_exercise_progress(name, rows)
+    png = charts.render_exercise_progress(name, [(to_msk(d), w) for d, w in rows])
     await callback.message.answer_photo(
         BufferedInputFile(png, "progress.png"),
         caption=f"🏋️ Прогресс: {escape(name)}",
@@ -152,7 +153,7 @@ async def _send_history_page(
 
         lines = []
         for i, ws in enumerate(sessions, start=page * PAGE_SIZE + 1):
-            date_str = ws.started_at.strftime("%d.%m.%Y")
+            date_str = format_date_msk(ws.started_at)
             title = f'"{escape(ws.notes)}"' if ws.notes else f"#{ws.id}"
             ex_lines = "\n".join(
                 f"    • {escape(e.name)}: {e.sets}×{e.reps} @ {e.weight_kg} кг"

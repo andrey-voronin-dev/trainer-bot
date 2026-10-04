@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.db import queries
 from bot.keyboards.reply import BTN_BODYWEIGHT
 from bot.states.fsm import BodyWeightFSM
+from bot.timefmt import format_date_msk
 
 router = Router()
 
@@ -31,5 +32,5 @@ async def handle_bodyweight(message: Message, state: FSMContext, session: AsyncS
     entry = await queries.log_bodyweight(session, message.from_user.id, weight)
     await state.clear()
     await message.answer(
-        f"Вес <b>{weight} кг</b> записан — {entry.logged_at.strftime('%d.%m.%Y')}. ⚖️"
+        f"Вес <b>{weight} кг</b> записан — {format_date_msk(entry.logged_at)}. ⚖️"
     )
