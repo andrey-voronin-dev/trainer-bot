@@ -1,12 +1,13 @@
 from html import escape
 
 from aiogram import Router
-from aiogram.filters import Command
-from aiogram.types import Message
+from aiogram.filters import Command, CommandObject
+from aiogram.types import BufferedInputFile, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
 from bot.db import queries
+from bot.export import DEFAULT_DAYS, MAX_DAYS, build_export, export_caption
 
 router = Router()
 
@@ -41,3 +42,19 @@ async def cmd_admin_stats(message: Message, session: AsyncSession) -> None:
         f"<b>Топ-10 по тренировкам:</b>\n{top_lines}"
     )
     await message.answer(text)
+
+
+@router.message(Command("export"))
+async def cmd_export(message: Message, command: CommandObject, session: AsyncSession) -> None:
+    """/export (last 14 days) or /export 60: the archive for the external analysis base."""
+    if message.from_user.id not in settings.admin_id_set:
+        return
+    days = DEFAULT_DAYS
+    if command.args:
+        arg = command.args.strip()
+        if not arg.isdigit() or not 1 <= int(arg) <= MAX_DAYS:
+            await message.answer(f"Использование: /export или /export 60 — число дней от 1 до {MAX_DAYS}.")
+            return
+        days = int(arg)
+    export = await build_export(session, days)
+    await message.answer_document(BufferedInputFile(export.content, export.filename), caption=export_caption(export))

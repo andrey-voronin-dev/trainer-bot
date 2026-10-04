@@ -3,6 +3,7 @@ import logging
 from datetime import date as dtdate, datetime, timedelta
 
 from aiogram import Bot
+from aiogram.types import BufferedInputFile
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +11,8 @@ from api.auth import get_current_user
 from api.deps import get_bot, get_db_session
 from api.schemas import (
     AddExerciseRequest,
+    ExportRequest,
+    ExportResponse,
     AdminBookingSlot,
     AdminCreateBookingRequest,
     AdminUserSchema,
@@ -55,6 +58,7 @@ from bot.db.queries import (
     load_session,
     update_exercise_run,
 )
+from bot.export import build_export, export_caption
 from bot.timefmt import format_slot_msk
 
 log = logging.getLogger(__name__)
@@ -374,3 +378,24 @@ async def admin_delete_bodyweight(
         await delete_bodyweight_entry(db, entry_id, client_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Entry not found")
+
+
+# --- Export for the external analysis base ---------------------------
+
+@router.post("/admin/export", response_model=ExportResponse)
+async def admin_export(
+    body: ExportRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+    bot: Bot = Depends(get_bot),
+) -> ExportResponse:
+    """The bot sends the archive to the trainer's chat (same as /export)."""
+    export = await build_export(db, body.days)
+    try:
+        await bot.send_document(
+            admin.id, BufferedInputFile(export.content, export.filename), caption=export_caption(export)
+        )
+    except Exception:
+        log.exception("Could not send the export to %s", admin.id)
+        raise HTTPException(status_code=502, detail="Could not send the file in Telegram")
+    return ExportResponse(filename=export.filename, sent_to=admin.id)

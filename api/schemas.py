@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -259,3 +260,136 @@ class WeekStatsResponse(BaseModel):
     total_volume_week: float
     total_sessions_week: int
     week_start_iso: str               # YYYY-MM-DD понедельника недели
+
+
+# --- Exercise dictionary ---
+
+class DictionaryExercise(BaseModel):
+    name: str
+    group: str
+    synonyms: list[str] = []
+    custom: bool = False  # added in the gym (custom_exercises), not from exercises.json
+
+
+class ExerciseDictionaryResponse(BaseModel):
+    format: str
+    version: int
+    groups: list[str]
+    exercises: list[DictionaryExercise]
+
+
+class CustomExerciseRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    group: str
+
+
+# --- Workout in progress (/live) ---
+
+class LiveSource(BaseModel):
+    session_id: int | None = None
+    template_id: int | None = None
+
+
+class StartLiveRequest(BaseModel):
+    participants: list[int] = []  # Telegram ids; empty = only me
+    source: LiveSource | None = None  # previous session or template; None = empty list
+
+
+class LiveExerciseRequest(BaseModel):
+    exercise: str = Field(min_length=1, max_length=128)
+
+
+class LiveExerciseMarksRequest(BaseModel):
+    effort: Literal["easy", "fail_first", "assisted"] | None = None
+    note: str | None = Field(default=None, max_length=512)
+
+
+class NewSetRequest(BaseModel):
+    client_uid: str = Field(min_length=1, max_length=36)
+    exercise: str = Field(min_length=1, max_length=128)
+    set_no: int = Field(ge=1, le=1000)
+    weight_kg: float = Field(ge=0, le=1000)
+    per_side: bool = False
+    reps: int = Field(ge=0, le=1000)
+    side: Literal["R", "L"] | None = None
+    warmup: bool = False
+    rpe: float | None = Field(default=None, ge=0, le=10)
+
+
+class PatchSetRequest(BaseModel):
+    set_no: int | None = Field(default=None, ge=1, le=1000)
+    weight_kg: float | None = Field(default=None, ge=0, le=1000)
+    per_side: bool | None = None
+    reps: int | None = Field(default=None, ge=0, le=1000)
+    side: Literal["R", "L"] | None = None
+    warmup: bool | None = None
+    rpe: float | None = Field(default=None, ge=0, le=10)
+
+
+class LastSet(BaseModel):
+    weight_kg: float
+    per_side: bool
+    reps: int
+    side: str | None
+    warmup: bool
+
+
+class LastSets(BaseModel):
+    date: str  # Moscow date of that session, YYYY-MM-DD
+    sets: list[LastSet]
+
+
+class LiveSet(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    set_no: int
+    weight_kg: float
+    per_side: bool
+    reps: int
+    side: str | None
+    warmup: bool
+    rpe: float | None
+    client_uid: str
+
+
+class LiveExercise(BaseModel):
+    exercise: str
+    order: int
+    effort: str | None
+    note: str | None
+    last: LastSets | None
+    sets: list[LiveSet]
+
+
+class LiveUser(BaseModel):
+    id: int
+    first_name: str
+
+
+class LiveSessionSchema(BaseModel):
+    session_id: int
+    user: LiveUser
+    exercises: list[LiveExercise]
+
+
+class LiveResponse(BaseModel):
+    joint_id: str | None
+    started_at: str  # UTC, "…Z"
+    sessions: list[LiveSessionSchema]
+
+
+class FinishLiveResponse(BaseModel):
+    finished: list[int]  # session ids
+    deleted: list[int]  # sessions without a single set
+
+
+# --- Export ---
+
+class ExportRequest(BaseModel):
+    days: int = Field(default=14, ge=1, le=3650)
+
+
+class ExportResponse(BaseModel):
+    filename: str
+    sent_to: int
