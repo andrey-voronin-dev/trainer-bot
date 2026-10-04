@@ -2,15 +2,15 @@ import type { WorkoutKind, WorkoutSession } from '../api/types'
 
 /** Workouts recorded as a note: no sets, the text is in notes. */
 export const NOTE_KIND_TITLES: Record<Exclude<WorkoutKind, 'strength'>, string> = {
-  boxing: '🥊 Бокс',
-  other: '📝 Другое',
+  boxing: 'Бокс',
+  other: 'Другое',
 }
 
 export function isNoteWorkout(session: { kind?: WorkoutKind }): session is { kind: 'boxing' | 'other' } {
   return session.kind === 'boxing' || session.kind === 'other'
 }
 
-/** «🥊 Бокс — 3 раунда на мешке» */
+/** «Бокс — 3 раунда на мешке» */
 export function noteWorkoutText(session: { kind: 'boxing' | 'other'; notes: string | null }): string {
   return `${NOTE_KIND_TITLES[session.kind]} — ${session.notes ?? ''}`
 }

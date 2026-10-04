@@ -37,7 +37,7 @@ function renderEditing() {
   const onDeleted = vi.fn()
   const onUpdated = vi.fn()
   render(<SessionCard session={session} onDeleted={onDeleted} onUpdated={onUpdated} />)
-  fireEvent.click(screen.getByRole('button', { name: '✏' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Изменить' }))
   return { fetchMock, onDeleted, onUpdated }
 }
 
@@ -67,14 +67,14 @@ describe('SessionCard shows a workout set by set', () => {
 })
 
 describe('SessionCard: boxing and other note workouts', () => {
-  it('shows «🥊 Бокс — <текст>» instead of sets and volume', () => {
+  it('shows «Бокс — <текст>» instead of sets and volume', () => {
     mockApi({})
     const boxing: WorkoutSession = {
       ...session, id: 8, kind: 'boxing', notes: '3 раунда на мешке', finished_at: session.started_at, exercises: [], sets: [],
     }
     render(<SessionCard session={boxing} onDeleted={() => {}} onUpdated={() => {}} />)
 
-    expect(screen.getByText('🥊 Бокс — 3 раунда на мешке')).toBeTruthy()
+    expect(screen.getByText('Бокс — 3 раунда на мешке')).toBeTruthy()
     expect(screen.queryByText('Объём')).toBeNull()
     expect(screen.queryByText('Подходов нет')).toBeNull()
     expect(screen.queryByText(/мин$/)).toBeNull()  // saved at once: no duration to show

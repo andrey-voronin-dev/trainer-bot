@@ -5,6 +5,7 @@ import {
   EFFORT_LABELS, exercisesWithSets, formatNumber, formatSets, isNoteWorkout, noteWorkoutText, parseNumber, setsVolume,
 } from '../lib/sets'
 import { confirmAction } from '../lib/telegram'
+import { PencilIcon } from './Icons'
 import { MSK, utc } from '../lib/time'
 
 interface Props {
@@ -142,10 +143,10 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
               <span className="hint" style={{ fontSize: 13 }}>{durationMin} мин</span>
             )}
             <button
-              className="btn btn-ghost btn-sm"
-              style={{ width: 'auto', padding: '2px 8px' }}
+              className="btn btn-ghost btn-sm icon-btn"
+              aria-label="Изменить"
               onClick={() => setEditing(true)}
-            >✏</button>
+            ><PencilIcon size={16} /></button>
           </div>
         </div>
 

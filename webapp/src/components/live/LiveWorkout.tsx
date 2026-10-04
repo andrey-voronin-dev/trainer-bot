@@ -12,6 +12,7 @@ import { plural } from '../../lib/plural'
 import { EFFORT_LABELS, formatNumber, formatSets } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
 import { dayMonth, mskShortDate } from '../../lib/time'
+import { ChevronIcon, TrashIcon } from '../Icons'
 import ExercisePicker from './ExercisePicker'
 import NumberField from './NumberField'
 import SetRow from './SetRow'
@@ -22,14 +23,18 @@ interface Props {
   meId: number
   onClose: () => void
   onFinished: () => void
+  /** «Удалить тренировку»: the workout is gone, as if it had never been started. */
+  onDeleted: () => void
 }
 
 export const UNDO_MS = 3000
 
+type Plans = Record<string, ExercisePlan>
+
 const planKey = (sessionId: number, exercise: string) => `${sessionId}\u0000${exercise}`
 
 /** Plans for exercises that do not have one yet; existing plans (with unsent edits) stay. */
-function withPlans(live: Live, existing: Record<string, ExercisePlan> = {}): Record<string, ExercisePlan> {
+function withPlans(live: Live, existing: Plans = {}): Plans {
   const plans = { ...existing }
   for (const s of live.sessions) {
     for (const ex of s.exercises) {
@@ -40,9 +45,41 @@ function withPlans(live: Live, existing: Record<string, ExercisePlan> = {}): Rec
   return plans
 }
 
-/** Where a reopened workout continues: the last exercise that already has sets. */
-function resumeIndex(s: LiveSession): number {
-  return s.exercises.reduce((at, ex, i) => (ex.sets.length > 0 ? i : at), 0)
+/** What one person's list looks like: the exercise being done and the ones unfolded. */
+interface PersonView {
+  current: string | null
+  expanded: string[]
+}
+
+const NO_VIEW: PersonView = { current: null, expanded: [] }
+
+function hasSetsToDo(plans: Plans, sessionId: number, exercise: string): boolean {
+  const plan = plans[planKey(sessionId, exercise)]
+  return !!plan && !!activeRow(plan)
+}
+
+/** On opening: the first exercise with sets still to do is unfolded, the rest are folded. */
+function initialView(s: LiveSession, plans: Plans): PersonView {
+  const first = s.exercises.find(e => hasSetsToDo(plans, s.session_id, e.exercise))
+  return first ? { current: first.exercise, expanded: [first.exercise] } : NO_VIEW
+}
+
+/** The exercise whose first unrecorded row gets ✓ and the dock: the current one if it is
+ *  unfolded and has sets to do, otherwise the first unfolded exercise that has. */
+function activeExerciseOf(s: LiveSession, view: PersonView, plans: Plans): string | null {
+  const usable = (name: string | null): name is string =>
+    !!name && view.expanded.includes(name) && hasSetsToDo(plans, s.session_id, name)
+  if (usable(view.current)) return view.current
+  return s.exercises.map(e => e.exercise).find(usable) ?? null
+}
+
+/** After the last planned set of `done`: the next exercise with sets to do — after it first,
+ *  then from the top. */
+function nextToDo(s: LiveSession, done: string, plans: Plans): string | null {
+  const names = s.exercises.map(e => e.exercise)
+  const at = names.indexOf(done)
+  const order = [...names.slice(at + 1), ...names.slice(0, Math.max(0, at))]
+  return order.find(name => hasSetsToDo(plans, s.session_id, name)) ?? null
 }
 
 interface Undo {
@@ -50,10 +87,23 @@ interface Undo {
   rowKey: string
   label: string
   personIdx: number
-  exerciseIdx: Record<number, number>
+  sessionId: number
+  view: PersonView  // the list as it was before ✓ folded or unfolded anything
 }
 
-type SheetState = null | { kind: 'row'; rowKey: string } | { kind: 'note' } | { kind: 'picker' } | { kind: 'finish' }
+interface Selection {
+  planKey: string
+  rowKey: string
+}
+
+type SheetState =
+  | null
+  | { kind: 'row'; exercise: string; rowKey: string }
+  | { kind: 'note'; exercise: string }
+  | { kind: 'remove'; exercise: string }
+  | { kind: 'picker' }
+  | { kind: 'finish' }
+  | { kind: 'delete' }
 
 /** In a joint workout each participant has a colour: their tab, the frame of the exercise and
  *  of the active row, the numbers in the dock — so a set does not go to the wrong person. */
@@ -63,19 +113,23 @@ const personColor = (i: number) => PERSON_COLORS[i % PERSON_COLORS.length]
 const WEIGHT_STEPS = [-2.5, -0.5, 0.5, 2.5]
 const stepLabel = (d: number) => (d < 0 ? '−' : '+') + formatNumber(Math.abs(d))
 
-/** The workout in progress, set by set. Everything recorded is on the server at once;
- *  only planned rows and unsent edits live here, so closing the app loses no sets. */
-export default function LiveWorkout({ initial, meId, onClose, onFinished }: Props) {
+const isDone = (r: Row) => r.status === 'saved' || r.status === 'saving'
+
+/** The workout in progress, set by set: every exercise of the current person in a list, each
+ *  folds. Everything recorded is on the server at once; only planned rows, unsent edits and
+ *  what is unfolded live here, so closing the app loses no sets. */
+export default function LiveWorkout({ initial, meId, onClose, onFinished, onDeleted }: Props) {
   const [live, setLive] = useState(initial)
   const liveRef = useRef(initial)
   const plansRef = useRef(withPlans(initial))
   const [plans, setPlans] = useState(plansRef.current)
-  const [personIdx, setPersonIdx] = useState(() => Math.max(0, initial.sessions.findIndex(s => s.user.id === meId)))
-  const [exerciseIdx, setExerciseIdx] = useState<Record<number, number>>(
-    () => Object.fromEntries(initial.sessions.map(s => [s.session_id, resumeIndex(s)])),
+  const viewsRef = useRef<Record<number, PersonView>>(
+    Object.fromEntries(initial.sessions.map(s => [s.session_id, initialView(s, plansRef.current)])),
   )
+  const [views, setViews] = useState(viewsRef.current)
+  const [personIdx, setPersonIdx] = useState(() => Math.max(0, initial.sessions.findIndex(s => s.user.id === meId)))
   const [alternate, setAlternate] = useState(initial.sessions.length > 1)
-  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [selected, setSelected] = useState<Selection | null>(null)
   const [draft, setDraft] = useState<{ weight: number | null; reps: number } | null>(null)
   const [undo, setUndo] = useState<Undo | null>(null)
   const undoTimer = useRef<number | null>(null)
@@ -84,7 +138,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
   const [noteText, setNoteText] = useState('')
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [error, setError] = useState('')
-  const [finishing, setFinishing] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
@@ -99,6 +153,11 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
     return next[key]
   }
 
+  function setView(sessionId: number, change: (v: PersonView) => PersonView) {
+    viewsRef.current = { ...viewsRef.current, [sessionId]: change(viewsRef.current[sessionId] ?? NO_VIEW) }
+    setViews(viewsRef.current)
+  }
+
   /** A session as the server returned it; plans are added for new exercises only. */
   function applySession(updated: LiveSession) {
     const current = liveRef.current
@@ -111,25 +170,25 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
 
   const session = live.sessions[personIdx]
   const sid = session.session_id
-  const exIdx = Math.min(exerciseIdx[sid] ?? 0, Math.max(0, session.exercises.length - 1))
-  const exercise: LiveExercise | undefined = session.exercises[exIdx]
-  const key = exercise ? planKey(sid, exercise.exercise) : ''
-  const plan = exercise ? plans[key] : undefined
-  const active = plan ? activeRow(plan) : undefined
-  const selected = plan?.rows.find(r => r.key === selectedKey)
-  const target = selected ?? active
-  const targetNumber = plan && target ? plan.rows.indexOf(target) + 1 : 0
+  const view = views[sid] ?? NO_VIEW
+  const activeName = activeExerciseOf(session, view, plans)
+  const activeKey = activeName ? planKey(sid, activeName) : null
+  const active = activeKey ? activeRow(plans[activeKey]) : undefined
+  const selectedRow = selected ? plans[selected.planKey]?.rows.find(r => r.key === selected.rowKey) : undefined
+  const target = selectedRow ?? active
+  const targetKey = selectedRow ? selected!.planKey : activeKey
+  const targetPlan = targetKey ? plans[targetKey] : undefined
+  const targetNumber = targetPlan && target ? targetPlan.rows.indexOf(target) + 1 : 0
   const editingRecorded = !!target && isRecorded(target)
   const shownWeight = editingRecorded && draft ? draft.weight : target?.weight ?? null
   const shownReps = editingRecorded && draft ? draft.reps : target?.reps ?? 0
-  const nextExercise = session.exercises[exIdx + 1]
   const many = live.sessions.length > 1
   const personName = (s: LiveSession) => (s.user.id === meId ? 'Я' : s.user.first_name)
 
-  // After ✓ the next row may be below the fold (pairs П/Л make long lists): bring it up.
+  // After ✓ the next row may be below the fold (or in the next exercise): bring it up.
   useEffect(() => {
     document.querySelector('.live [aria-current="step"]')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
-  }, [active?.key, personIdx, exIdx])
+  }, [active?.key, personIdx])
 
   const title = useMemo(() => {
     const groups: string[] = []
@@ -142,7 +201,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
   }, [session, dictionary])
 
   function resetEditor() {
-    setSelectedKey(null)
+    setSelected(null)
     setDraft(null)
   }
 
@@ -151,9 +210,13 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
     resetEditor()
   }
 
-  function goExercise(i: number) {
-    setExerciseIdx(prev => ({ ...prev, [sid]: i }))
-    resetEditor()
+  /** A tap on the header folds or unfolds the exercise; unfolding makes it the current one. */
+  function toggleExercise(name: string) {
+    const open = (viewsRef.current[sid] ?? NO_VIEW).expanded.includes(name)
+    setView(sid, v => (open
+      ? { ...v, expanded: v.expanded.filter(n => n !== name) }
+      : { current: name, expanded: [...v.expanded, name] }))
+    if (open && selected?.planKey === planKey(sid, name)) resetEditor()
   }
 
   // ── Recording ───────────────────────────────────────────────────────
@@ -175,26 +238,38 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
     return request
   }
 
-  function record(row: Row) {
-    if (!exercise || row.weight === null) return
-    const updated = mutate(key, p => markSending(p, row.key))
+  function record(exercise: string, row: Row) {
+    if (row.weight === null) return
+    const pk = planKey(sid, exercise)
+    const before = viewsRef.current[sid] ?? NO_VIEW
+    const updated = mutate(pk, p => markSending(p, row.key))
     const sending = updated.rows.find(r => r.key === row.key)!
     tg?.HapticFeedback?.impactOccurred('medium')
     showUndo({
-      planKey: key, rowKey: row.key, personIdx, exerciseIdx: { ...exerciseIdx, [sid]: exIdx },
+      planKey: pk, rowKey: row.key, personIdx, sessionId: sid, view: before,
       label: `${many ? `${personName(session)}: п` : 'П'}одход ${updated.rows.indexOf(sending) + 1} записан`,
     })
     resetEditor()
+    if (activeRow(updated)) {
+      setView(sid, v => ({ ...v, current: exercise }))
+    } else {
+      // The last planned set: fold the exercise, unfold the next one with sets to do.
+      const next = nextToDo(session, exercise, plansRef.current)
+      setView(sid, v => ({
+        current: next ?? exercise,
+        expanded: [...v.expanded.filter(n => n !== exercise && n !== next), ...(next ? [next] : [])],
+      }))
+    }
     if (alternate && many) setPersonIdx((personIdx + 1) % live.sessions.length)
-    void send(sid, exercise.exercise, key, sending)
+    void send(sid, exercise, pk, sending)
   }
 
-  function retry(row: Row) {
-    if (!exercise) return
-    const again = mutate(key, p => ({
+  function retry(exercise: string, row: Row) {
+    const pk = planKey(sid, exercise)
+    const again = mutate(pk, p => ({
       ...p, rows: p.rows.map(r => (r.key === row.key ? { ...r, status: 'saving' as const } : r)),
     })).rows.find(r => r.key === row.key)!
-    void send(sid, exercise.exercise, key, again)
+    void send(sid, exercise, pk, again)
   }
 
   function showUndo(u: Undo) {
@@ -203,11 +278,15 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
     undoTimer.current = window.setTimeout(() => setUndo(null), UNDO_MS)
   }
 
+  function hideUndo() {
+    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
+    setUndo(null)
+  }
+
   async function undoLast() {
     if (!undo) return
     const u = undo
-    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
-    setUndo(null)
+    hideUndo()
     const saved = await (pending.current.get(u.rowKey) ?? Promise.resolve(null))
     const row = plansRef.current[u.planKey]?.rows.find(r => r.key === u.rowKey)
     const setId = row?.setId ?? saved?.id ?? null
@@ -220,47 +299,50 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
       }
     }
     mutate(u.planKey, p => markUndone(p, u.rowKey, setId === null))
+    setView(u.sessionId, () => u.view)
     setPersonIdx(u.personIdx)
-    setExerciseIdx(u.exerciseIdx)
     resetEditor()
   }
 
   // ── Editing ─────────────────────────────────────────────────────────
 
-  function tapRow(row: Row) {
-    if (row.status === 'failed') { retry(row); return }
+  function tapRow(exercise: string, row: Row) {
+    if (row.status === 'failed') { retry(exercise, row); return }
     if (row.status === 'saving') return
-    if (row.key === active?.key || row.key === selectedKey) { resetEditor(); return }
-    setSelectedKey(row.key)
+    const pk = planKey(sid, exercise)
+    setView(sid, v => ({ ...v, current: exercise }))
+    const first = activeRow(plansRef.current[pk])
+    if (row.key === first?.key || (selected?.planKey === pk && selected.rowKey === row.key)) { resetEditor(); return }
+    setSelected({ planKey: pk, rowKey: row.key })
     setDraft(row.status === 'saved' ? { weight: row.weight, reps: row.reps } : null)
   }
 
   function changeWeight(value: number) {
-    if (!target) return
+    if (!target || !targetKey) return
     const weight = Math.max(0, Math.round(value * 100) / 100)
     if (editingRecorded) setDraft(d => ({ reps: d?.reps ?? target.reps, weight }))
-    else mutate(key, p => setWeight(p, target.key, weight))
+    else mutate(targetKey, p => setWeight(p, target.key, weight))
   }
 
   function changeReps(value: number) {
-    if (!target) return
+    if (!target || !targetKey) return
     const reps = Math.max(0, Math.round(value))
     if (editingRecorded) setDraft(d => ({ weight: d?.weight ?? target.weight, reps }))
-    else mutate(key, p => setReps(p, target.key, reps))
+    else mutate(targetKey, p => setReps(p, target.key, reps))
   }
 
   async function saveRecordedEdit() {
-    if (!target || !draft || target.setId === null || draft.weight === null) return
+    if (!target || !targetKey || !draft || target.setId === null || draft.weight === null) return
     try {
       await api.patch<LiveSet>(`/api/live/sets/${target.setId}`, { weight_kg: draft.weight, reps: draft.reps })
-      mutate(key, p => setReps(setWeight(p, target.key, draft.weight), target.key, draft.reps))
+      mutate(targetKey, p => setReps(setWeight(p, target.key, draft.weight), target.key, draft.reps))
       resetEditor()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
     }
   }
 
-  async function toggleRowWarmup(row: Row) {
+  async function toggleRowWarmup(exercise: string, row: Row) {
     setSheet(null)
     if (row.status === 'saved' && row.setId !== null) {
       try {
@@ -270,10 +352,10 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
         return
       }
     }
-    mutate(key, p => toggleWarmup(p, row.key))
+    mutate(planKey(sid, exercise), p => toggleWarmup(p, row.key))
   }
 
-  async function deleteRow(row: Row, number: number) {
+  async function deleteRow(exercise: string, row: Row, number: number) {
     setSheet(null)
     if (row.status === 'saved' && row.setId !== null) {
       const text = formatSets([rowAsSet(row)])
@@ -285,17 +367,16 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
         return
       }
     }
-    if (row.key === selectedKey) resetEditor()
-    mutate(key, p => removeRow(p, row.key))
+    if (selected?.rowKey === row.key) resetEditor()
+    mutate(planKey(sid, exercise), p => removeRow(p, row.key))
   }
 
   // ── Exercise marks, list ────────────────────────────────────────────
 
-  async function markExercise(change: { effort?: Effort | null; note?: string | null }) {
-    if (!exercise) return
+  async function markExercise(exercise: string, change: { effort?: Effort | null; note?: string | null }) {
     try {
       const updated = await api.patch<LiveSession>(
-        `/api/live/sessions/${sid}/exercises/${encodeURIComponent(exercise.exercise)}`, change,
+        `/api/live/sessions/${sid}/exercises/${encodeURIComponent(exercise)}`, change,
       )
       applySession(updated)
       tg?.HapticFeedback?.selectionChanged()
@@ -304,50 +385,54 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
     }
   }
 
-  /** Whether the person is between exercises: nothing left to do in their current one. */
-  function betweenExercises(sessionId: number): boolean {
+  function hasActiveExercise(sessionId: number): boolean {
     const s = liveRef.current.sessions.find(x => x.session_id === sessionId)
-    if (!s || s.exercises.length === 0) return true
-    const current = s.exercises[Math.min(exerciseIdx[sessionId] ?? 0, s.exercises.length - 1)]
-    const p = plansRef.current[planKey(sessionId, current.exercise)]
-    return !p || !activeRow(p)
+    return !!s && activeExerciseOf(s, viewsRef.current[sessionId] ?? NO_VIEW, plansRef.current) !== null
   }
 
   /** Adds the exercise to the current person and to those ticked «И <имя> тоже»; each gets
-   *  rows from their own last time. The current person moves to it; somebody else moves
-   *  only when their current exercise is done, so nobody is pulled out of an exercise. */
+   *  rows from their own last time. The current person moves to it; somebody else moves only
+   *  when they have nothing in progress, so nobody is pulled out of an exercise. */
   async function addExercise(name: string, alsoFor: number[]) {
     const cleaned = name.split(/\s+/).filter(Boolean).join(' ')
     const targets = [sid, ...alsoFor.filter(id => id !== sid)]
-    const moved: Record<number, number> = {}
     try {
       for (const target of targets) {  // one by one: the database takes one writer at a time
-        const moves = target === sid || betweenExercises(target)
+        const moves = target === sid || !hasActiveExercise(target)
         const updated = await api.post<LiveSession>(`/api/live/sessions/${target}/exercises`, { exercise: name })
         applySession(updated)
-        const index = updated.exercises.findIndex(e => e.exercise === cleaned)
-        if (moves) moved[target] = index >= 0 ? index : updated.exercises.length - 1
+        const added = updated.exercises.find(e => e.exercise === cleaned)?.exercise
+          ?? updated.exercises[updated.exercises.length - 1]?.exercise
+        if (moves && added) {
+          setView(target, v => ({ current: added, expanded: v.expanded.includes(added) ? v.expanded : [...v.expanded, added] }))
+        }
       }
     } finally {
-      setExerciseIdx(prev => ({ ...prev, ...moved }))
       resetEditor()
     }
     setSheet(null)
   }
 
-  async function removeExercise() {
-    if (!exercise) return
+  /** «Убрать упражнение», confirmed: it goes together with its recorded sets. */
+  async function removeExercise(exercise: string) {
+    setSheet(null)
+    const pk = planKey(sid, exercise)
     try {
-      const names = session.exercises.map(e => e.exercise).filter(n => n !== exercise.exercise)
-      applySession(await api.put<LiveSession>(`/api/live/sessions/${sid}/exercises`, names))
-      goExercise(Math.max(0, exIdx - 1))
+      const updated = await api.deleteJson<LiveSession>(`/api/live/sessions/${sid}/exercises/${encodeURIComponent(exercise)}`)
+      const { [pk]: _gone, ...rest } = plansRef.current
+      plansRef.current = rest  // a re-added exercise starts from its last time again
+      applySession(updated)
+      setView(sid, v => ({ current: v.current === exercise ? null : v.current, expanded: v.expanded.filter(n => n !== exercise) }))
+      if (selected?.planKey === pk) resetEditor()
+      if (undo?.planKey === pk) hideUndo()
+      tg?.HapticFeedback?.notificationOccurred('success')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
     }
   }
 
   async function finish() {
-    setFinishing(true)
+    setBusy(true)
     setError('')
     try {
       await Promise.all(pending.current.values())
@@ -356,16 +441,133 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
       onFinished()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
-      setFinishing(false)
+      setBusy(false)
+      setSheet(null)
+    }
+  }
+
+  async function deleteWorkout() {
+    setBusy(true)
+    setError('')
+    try {
+      await Promise.all(pending.current.values())
+      await api.delete('/api/live')
+      tg?.HapticFeedback?.notificationOccurred('warning')
+      onDeleted()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Ошибка')
+      setBusy(false)
       setSheet(null)
     }
   }
 
   // ── Render ──────────────────────────────────────────────────────────
 
-  const sheetRow = sheet?.kind === 'row' ? plan?.rows.find(r => r.key === sheet.rowKey) : undefined
-  const unsaved = Object.values(plans).reduce((n, p) => n + p.rows.filter(r => r.status === 'failed').length, 0)
-  const recordedSets = plan ? plan.rows.filter(r => r.status !== 'planned').length : 0
+  const allRows = Object.values(plans).flatMap(p => p.rows)
+  const unsaved = allRows.filter(r => r.status === 'failed').length
+  const recordedEverywhere = allRows.filter(isDone).length
+
+  function renderExercise(ex: LiveExercise) {
+    const name = ex.exercise
+    const pk = planKey(sid, name)
+    const plan = plans[pk]
+    if (!plan) return null
+    const open = view.expanded.includes(name)
+    const recorded = plan.rows.filter(isDone)
+    const done = plan.rows.length > 0 && recorded.length === plan.rows.length
+    const failed = plan.rows.some(r => r.status === 'failed')
+    const first = activeRow(plan)
+    const cls = ['ex']
+    if (open) cls.push('ex--open')
+    if (name === activeName) cls.push('ex--active')
+    if (done) cls.push('ex--done')
+    return (
+      <section key={name} className={cls.join(' ')}>
+        <div className="ex__head">
+          <button type="button" className="ex__toggle" aria-expanded={open} onClick={() => toggleExercise(name)}>
+            <span className="ex__title">
+              <span className="ex__name">{name}</span>
+              <span className="ex__meta">
+                <span className="ex__count">{recorded.length}/{plan.rows.length}</span>
+                {recorded.length > 0 && <span className="ex__summary">{formatSets(recorded.map(rowAsSet))}</span>}
+                {failed && <span className="ex__failed">не сохранено</span>}
+              </span>
+            </span>
+            {done && <span className="ex__done" aria-label="всё записано">✓</span>}
+            <span className="ex__chevron"><ChevronIcon open={open} /></span>
+          </button>
+          {open && (
+            <button
+              type="button"
+              className="ex__remove"
+              aria-label="Убрать упражнение"
+              onClick={() => setSheet({ kind: 'remove', exercise: name })}
+            ><TrashIcon size={20} /></button>
+          )}
+        </div>
+
+        {open && (
+          <div className="ex__body">
+            <p className="live__last">
+              {ex.last ? `прошлый раз ${dayMonth(ex.last.date)}: ${formatSets(ex.last.sets)}` : 'впервые — введи вес'}
+            </p>
+            <div className="live-toggles">
+              <button
+                type="button"
+                className={`live-toggle${plan.perSide ? ' is-on' : ''}`}
+                aria-pressed={plan.perSide}
+                onClick={() => mutate(pk, p => setPerSide(p, !p.perSide))}
+              >вес на сторону</button>
+              <button
+                type="button"
+                className={`live-toggle${plan.sides ? ' is-on' : ''}`}
+                aria-pressed={plan.sides}
+                onClick={() => mutate(pk, p => setSides(p, !p.sides))}
+              >по сторонам П/Л</button>
+            </div>
+
+            <ol className="set-list" aria-label={`Подходы: ${name}`}>
+              {plan.rows.map((row, i) => (
+                <SetRow
+                  key={row.key}
+                  row={row}
+                  number={i + 1}
+                  active={name === activeName && row.key === first?.key}
+                  selected={selected?.planKey === pk && selected.rowKey === row.key}
+                  onCheck={() => record(name, row)}
+                  onTap={() => tapRow(name, row)}
+                  onLongPress={() => { tg?.HapticFeedback?.selectionChanged(); setSheet({ kind: 'row', exercise: name, rowKey: row.key }) }}
+                />
+              ))}
+            </ol>
+            <button type="button" className="live-add-set" onClick={() => mutate(pk, addRow)}>+ подход</button>
+
+            <div className="live-marks">
+              {(Object.keys(EFFORT_LABELS) as Effort[]).map(effort => (
+                <button
+                  key={effort}
+                  type="button"
+                  className={`live-chip-btn${ex.effort === effort ? ' is-on' : ''}`}
+                  aria-pressed={ex.effort === effort}
+                  onClick={() => markExercise(name, { effort: ex.effort === effort ? null : effort })}
+                >{EFFORT_LABELS[effort]}</button>
+              ))}
+              <button
+                type="button"
+                className={`live-chip-btn${ex.note ? ' is-on' : ''}`}
+                onClick={() => { setNoteText(ex.note ?? ''); setSheet({ kind: 'note', exercise: name }) }}
+              >заметка</button>
+            </div>
+            {ex.note && <p className="live__note">{ex.note}</p>}
+          </div>
+        )}
+      </section>
+    )
+  }
+
+  const sheetPlan = sheet && 'exercise' in sheet ? plans[planKey(sid, sheet.exercise)] : undefined
+  const sheetRow = sheet?.kind === 'row' ? sheetPlan?.rows.find(r => r.key === sheet.rowKey) : undefined
+  const removing = sheet?.kind === 'remove' ? (sheetPlan?.rows.filter(r => r.setId !== null).length ?? 0) : 0
 
   return (
     <div
@@ -406,68 +608,8 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
         <p className="form-error live__error" role="alert" onClick={() => setError('')}>{error}</p>
       )}
 
-      {exercise && plan ? (
-        <>
-          <section className="live__exercise">
-            <h2>{exercise.exercise}</h2>
-            <p className="live__last">
-              {exercise.last
-                ? `прошлый раз ${dayMonth(exercise.last.date)}: ${formatSets(exercise.last.sets)}`
-                : 'впервые — введи вес'}
-            </p>
-            <div className="live-toggles">
-              <button
-                type="button"
-                className={`live-toggle${plan.perSide ? ' is-on' : ''}`}
-                aria-pressed={plan.perSide}
-                onClick={() => mutate(key, p => setPerSide(p, !p.perSide))}
-              >вес на сторону</button>
-              <button
-                type="button"
-                className={`live-toggle${plan.sides ? ' is-on' : ''}`}
-                aria-pressed={plan.sides}
-                onClick={() => mutate(key, p => setSides(p, !p.sides))}
-              >по сторонам П/Л</button>
-            </div>
-          </section>
-
-          <ol className="set-list" aria-label="Подходы">
-            {plan.rows.map((row, i) => (
-              <SetRow
-                key={row.key}
-                row={row}
-                number={i + 1}
-                active={row.key === active?.key}
-                selected={row.key === selectedKey}
-                onCheck={() => record(row)}
-                onTap={() => tapRow(row)}
-                onLongPress={() => { tg?.HapticFeedback?.selectionChanged(); setSheet({ kind: 'row', rowKey: row.key }) }}
-              />
-            ))}
-          </ol>
-          <button type="button" className="live-add-set" onClick={() => mutate(key, addRow)}>+ подход</button>
-
-          <div className="live-marks">
-            {(Object.keys(EFFORT_LABELS) as Effort[]).map(effort => (
-              <button
-                key={effort}
-                type="button"
-                className={`live-chip-btn${exercise.effort === effort ? ' is-on' : ''}`}
-                aria-pressed={exercise.effort === effort}
-                onClick={() => markExercise({ effort: exercise.effort === effort ? null : effort })}
-              >{EFFORT_LABELS[effort]}</button>
-            ))}
-            <button
-              type="button"
-              className={`live-chip-btn${exercise.note ? ' is-on' : ''}`}
-              onClick={() => { setNoteText(exercise.note ?? ''); setSheet({ kind: 'note' }) }}
-            >заметка</button>
-          </div>
-          {exercise.note && <p className="live__note">{exercise.note}</p>}
-          {recordedSets === 0 && (
-            <button type="button" className="live-link" onClick={removeExercise}>убрать упражнение из тренировки</button>
-          )}
-        </>
+      {session.exercises.length > 0 ? (
+        <div className="ex-list">{session.exercises.map(renderExercise)}</div>
       ) : (
         <div className="live-empty">
           <p>{many ? `У ${personName(session) === 'Я' ? 'тебя' : personName(session)} пока нет упражнений` : 'Упражнений пока нет'}</p>
@@ -487,7 +629,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
         )}
         {target && (
           <div className={`set-editor${editingRecorded ? ' set-editor--recorded' : ''}`}>
-            {selected && (
+            {selectedRow && (
               <div className="set-editor__head">
                 <span>
                   {editingRecorded ? `Правка подхода ${targetNumber}` : `Подход ${targetNumber}`}
@@ -535,35 +677,29 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
             </div>
           </div>
         )}
-        <nav className="live-nav" aria-label="Упражнения">
-          <button type="button" disabled={exIdx === 0 || !exercise} onClick={() => goExercise(exIdx - 1)}>‹ пред.</button>
-          <button type="button" className="live-nav__add" onClick={() => setSheet({ kind: 'picker' })}>+ упражнение</button>
-          <button type="button" disabled={!nextExercise} onClick={() => goExercise(exIdx + 1)}>
-            {nextExercise ? <><span className="live-nav__next">след.: {nextExercise.exercise}</span> ›</> : 'след. ›'}
-          </button>
-        </nav>
+        <button type="button" className="live-dock__add" onClick={() => setSheet({ kind: 'picker' })}>+ упражнение</button>
       </div>
 
-      {sheet?.kind === 'row' && sheetRow && (
-        <Sheet title={`Подход ${plan!.rows.indexOf(sheetRow) + 1}`} onClose={() => setSheet(null)}>
+      {sheet?.kind === 'row' && sheetRow && sheetPlan && (
+        <Sheet title={`Подход ${sheetPlan.rows.indexOf(sheetRow) + 1}`} onClose={() => setSheet(null)}>
           <button
             type="button"
             className="btn btn-secondary live-big"
             disabled={sheetRow.status === 'saving' || sheetRow.status === 'failed'}
-            onClick={() => toggleRowWarmup(sheetRow)}
+            onClick={() => toggleRowWarmup(sheet.exercise, sheetRow)}
           >{sheetRow.warmup ? 'Не разминка' : 'Разминка'}</button>
           <button
             type="button"
             className="btn btn-secondary live-big live-danger"
             disabled={sheetRow.status === 'saving'}
-            onClick={() => deleteRow(sheetRow, plan!.rows.indexOf(sheetRow) + 1)}
+            onClick={() => deleteRow(sheet.exercise, sheetRow, sheetPlan.rows.indexOf(sheetRow) + 1)}
           >Удалить</button>
           <button type="button" className="btn btn-ghost live-big" onClick={() => setSheet(null)}>Отмена</button>
         </Sheet>
       )}
 
-      {sheet?.kind === 'note' && exercise && (
-        <Sheet title={`Заметка: ${exercise.exercise}`} onClose={() => setSheet(null)}>
+      {sheet?.kind === 'note' && (
+        <Sheet title={`Заметка: ${sheet.exercise}`} onClose={() => setSheet(null)}>
           <textarea
             className="form-input live-note-input"
             aria-label="Заметка"
@@ -575,8 +711,22 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
           <button
             type="button"
             className="btn btn-primary live-big"
-            onClick={() => { setSheet(null); markExercise({ note: noteText.trim() || null }) }}
+            onClick={() => { setSheet(null); markExercise(sheet.exercise, { note: noteText.trim() || null }) }}
           >Сохранить</button>
+          <button type="button" className="btn btn-ghost live-big" onClick={() => setSheet(null)}>Отмена</button>
+        </Sheet>
+      )}
+
+      {sheet?.kind === 'remove' && (
+        <Sheet title={`Убрать «${sheet.exercise}» из тренировки?`} onClose={() => setSheet(null)}>
+          {removing > 0 && (
+            <p className="sheet__warning">
+              Записанные подходы ({removing}) тоже удалятся
+            </p>
+          )}
+          <button type="button" className="btn btn-secondary live-big live-danger" onClick={() => removeExercise(sheet.exercise)}>
+            Убрать
+          </button>
           <button type="button" className="btn btn-ghost live-big" onClick={() => setSheet(null)}>Отмена</button>
         </Sheet>
       )}
@@ -631,10 +781,27 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
               вернись и нажми «↻» на строке.
             </p>
           )}
-          <button type="button" className="btn btn-primary live-big live-finish-confirm" disabled={finishing} onClick={finish}>
-            {finishing ? 'Завершаю…' : 'Завершить'}
+          <button type="button" className="btn btn-primary live-big live-finish-confirm" disabled={busy} onClick={finish}>
+            {busy ? 'Завершаю…' : 'Завершить'}
           </button>
           <button type="button" className="btn btn-ghost live-big" onClick={() => setSheet(null)}>Продолжить тренировку</button>
+          <button type="button" className="live-text-danger" disabled={busy} onClick={() => setSheet({ kind: 'delete' })}>
+            Удалить тренировку
+          </button>
+        </Sheet>
+      )}
+
+      {sheet?.kind === 'delete' && (
+        <Sheet title="Удалить тренировку целиком?" onClose={() => setSheet(null)}>
+          {recordedEverywhere > 0 && (
+            <p className="sheet__warning">
+              Записанные подходы ({recordedEverywhere}) удалятся у всех участников
+            </p>
+          )}
+          <button type="button" className="btn btn-secondary live-big live-danger" disabled={busy} onClick={deleteWorkout}>
+            {busy ? 'Удаляю…' : 'Удалить'}
+          </button>
+          <button type="button" className="btn btn-ghost live-big" onClick={() => setSheet(null)}>Отмена</button>
         </Sheet>
       )}
     </div>

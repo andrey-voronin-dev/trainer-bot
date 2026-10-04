@@ -45,4 +45,6 @@ export const api = {
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   delete: (path: string) => requestNoBody('DELETE', path),
+  /** DELETE whose answer has a body, e.g. the session without the removed exercise. */
+  deleteJson: <T>(path: string) => request<T>('DELETE', path),
 }

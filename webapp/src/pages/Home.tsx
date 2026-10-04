@@ -10,9 +10,9 @@ import type {
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
+import { PencilIcon } from '../components/Icons'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
-import NoteWorkout from '../components/live/NoteWorkout'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
 import { isNoteWorkout, noteWorkoutText, sessionVolume } from '../lib/sets'
@@ -98,7 +98,7 @@ export default function Home() {
 
   // Workout in progress: kept on the server, this is only what the screen shows
   const [live, setLive] = useState<Live | null>(null)
-  const [liveView, setLiveView] = useState<null | 'start' | 'live' | 'note'>(null)
+  const [liveView, setLiveView] = useState<null | 'start' | 'live'>(null)
   const [presetTemplate, setPresetTemplate] = useState<WorkoutTemplate | null>(null)
 
   // Admin state
@@ -345,6 +345,12 @@ export default function Home() {
     await workoutSaved()
   }
 
+  /** «Удалить тренировку»: back to the start, as if it had never begun. */
+  function workoutDeleted() {
+    setLive(null)
+    setLiveView(null)
+  }
+
   async function workoutSaved() {
     setLiveView(null)
     setWeekOffset(0)
@@ -543,18 +549,17 @@ export default function Home() {
           isTrainer={user.is_admin}
           presetTemplate={presetTemplate}
           onStarted={started => { setLive(started); setLiveView('live') }}
+          onNoteSaved={workoutSaved}
           onClose={closeWorkout}
         />
       )}
       {liveView === 'live' && live && user && (
-        <LiveWorkout initial={live} meId={user.id} onClose={closeWorkout} onFinished={workoutFinished} />
-      )}
-      {liveView === 'note' && user && (
-        <NoteWorkout
-          me={{ id: user.id, first_name: user.first_name }}
-          isTrainer={user.is_admin}
-          onSaved={workoutSaved}
-          onClose={() => setLiveView(null)}
+        <LiveWorkout
+          initial={live}
+          meId={user.id}
+          onClose={closeWorkout}
+          onFinished={workoutFinished}
+          onDeleted={workoutDeleted}
         />
       )}
 
@@ -673,9 +678,6 @@ export default function Home() {
               <span className="live-cta__text">
                 {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
               </span>
-            </button>
-            <button className="live-cta-note" onClick={() => setLiveView('note')}>
-              🥊 Записать бокс / другое
             </button>
 
             <div style={{ position: 'relative', zIndex: 1, marginTop: 8 }}>
@@ -827,7 +829,7 @@ export default function Home() {
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="btn btn-primary btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={() => openWorkout(t)}>Старт</button>
-                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => openEditTemplate(t)}>✏</button>
+                      <button className="btn btn-ghost btn-sm icon-btn" aria-label="Изменить" onClick={() => openEditTemplate(t)}><PencilIcon size={16} /></button>
                       <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => deleteTemplate(t)}>✕</button>
                     </div>
                   </div>
