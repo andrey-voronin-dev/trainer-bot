@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest'
 import { answerConfirm, mockApi, requests } from '../test/mockApi'
 import Home from './Home'
 
-function mockAthlete() {
+function mockAthlete(extra: Record<string, unknown> = {}) {
   return mockApi({
     '/api/auth/me': {
       id: 1, username: null, first_name: 'Анна', created_at: '2026-01-01T00:00:00',
       is_admin: false, favorite_exercises: [],
     },
     '/api/sessions': { sessions: [], has_more: false },
+    '/api/live': null,
     '/api/bodyweight': [{ id: 5, user_id: 1, weight_kg: 70.5, logged_at: '2026-09-20T08:00:00' }],
     '/api/stats/prs': [],
     '/api/stats/week': {
@@ -21,6 +22,7 @@ function mockAthlete() {
     '/api/templates': [{ id: 3, user_id: 1, name: 'Ноги', created_at: '2026-09-01T00:00:00', exercises: [] }],
     '/api/bodyweight/5': null,
     '/api/templates/3': null,
+    ...extra,
   })
 }
 
@@ -58,5 +60,30 @@ describe('Home deletions ask first', () => {
     answerConfirm(true)
     fireEvent.click(removeWeight)
     await waitFor(() => expect(deletes(fetchMock)).toEqual(['DELETE /api/bodyweight/5']))
+  })
+})
+
+describe('Home: workout in progress', () => {
+  it('offers «Начать тренировку» when nothing is running', async () => {
+    mockAthlete()
+    render(<Home />)
+    fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
+    expect(await screen.findByRole('button', { name: 'С нуля' })).toBeTruthy()
+  })
+
+  it('offers to continue a running workout with its start time (Moscow) and opens it', async () => {
+    mockAthlete({
+      '/api/live': {
+        joint_id: null, started_at: '2026-10-04T15:32:00Z',
+        sessions: [{
+          session_id: 41, user: { id: 1, first_name: 'Анна' },
+          exercises: [{ exercise: 'Присед', order: 1, effort: null, note: null, last: null, sets: [] }],
+        }],
+      },
+      '/api/exercises': { format: 'trena-exercises', version: 1, groups: [], exercises: [] },
+    })
+    render(<Home />)
+    fireEvent.click(await screen.findByRole('button', { name: /Продолжить \(начата 18:32\)/ }))
+    expect(await screen.findByRole('heading', { name: 'Присед' })).toBeTruthy()
   })
 })

@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api/client'
-import type { ExerciseEntry, WorkoutSession } from '../api/types'
+import type { WorkoutSession, WorkoutSet } from '../api/types'
+import { EFFORT_LABELS, exercisesWithSets, formatNumber, formatSets, parseNumber, setsVolume } from '../lib/sets'
 import { confirmAction } from '../lib/telegram'
-import ExerciseForm from './ExerciseForm'
+import { MSK, utc } from '../lib/time'
 
 interface Props {
   session: WorkoutSession
@@ -10,9 +11,6 @@ interface Props {
   onUpdated: (s: WorkoutSession) => void
   apiPrefix?: string
 }
-
-const MSK = 'Europe/Moscow'
-function utc(s: string) { return new Date(s.endsWith('Z') || s.includes('+') ? s : s + 'Z') }
 
 function fmt(dt: string) {
   return utc(dt).toLocaleString('ru-RU', {
@@ -27,12 +25,12 @@ function toLocalInputValue(utcStr: string): string {
   return `${msk.getFullYear()}-${pad(msk.getMonth() + 1)}-${pad(msk.getDate())}T${pad(msk.getHours())}:${pad(msk.getMinutes())}`
 }
 
-function calcVolume(exercises: ExerciseEntry[]) {
-  return exercises.reduce((sum, e) => sum + e.sets * e.reps * e.weight_kg, 0)
-}
+type SetDraft = { weight: string; reps: string }
 
-type EditEx = { id: number; name: string; sets: number; reps: number; weight_kg: number; order: number }
+const draftOf = (s: WorkoutSet): SetDraft => ({ weight: formatNumber(s.weight_kg), reps: String(s.reps) })
 
+/** A finished workout: exercises set by set ("12×10 ×5", "50×10, 55×8"). In edit mode the
+ *  time, the note and every set can be changed; sets are saved through /api/live/sets. */
 export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix = '/api' }: Props) {
   const durationMin = session.finished_at
     ? Math.round((utc(session.finished_at).getTime() - utc(session.started_at).getTime()) / 60000)
@@ -42,20 +40,41 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
   const [localNotes, setLocalNotes] = useState(session.notes ?? '')
   const [localStartedAt, setLocalStartedAt] = useState(toLocalInputValue(session.started_at))
   const [localDurationMin, setLocalDurationMin] = useState(durationMin ?? 0)
-  const [localExercises, setLocalExercises] = useState<EditEx[]>(session.exercises)
+  const [sets, setSets] = useState<WorkoutSet[]>(session.sets)
+  const [drafts, setDrafts] = useState<Record<number, SetDraft>>({})
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  const exercises = exercisesWithSets({ exercises: session.exercises, sets })
+  const marks = new Map(session.exercises.map(e => [e.exercise, e]))
 
   function cancelEdit() {
     setEditing(false)
     setLocalNotes(session.notes ?? '')
     setLocalStartedAt(toLocalInputValue(session.started_at))
     setLocalDurationMin(durationMin ?? 0)
-    setLocalExercises(session.exercises)
+    setDrafts({})
     setError('')
   }
 
+  function editSet(s: WorkoutSet, field: keyof SetDraft, value: string) {
+    setDrafts(prev => ({ ...prev, [s.id]: { ...(prev[s.id] ?? draftOf(s)), [field]: value } }))
+  }
+
   async function save() {
+    // Validate every changed set before anything is sent.
+    const changed: { set: WorkoutSet; weight_kg: number; reps: number }[] = []
+    for (const s of sets) {
+      const draft = drafts[s.id]
+      if (!draft) continue
+      const weight = parseNumber(draft.weight)
+      const reps = parseNumber(draft.reps)
+      if (weight === null || reps === null || !Number.isInteger(reps)) {
+        setError(`Проверь подход «${s.exercise}» №${s.set_no}: вес — число, повторы — целое число`)
+        return
+      }
+      if (weight !== s.weight_kg || reps !== s.reps) changed.push({ set: s, weight_kg: weight, reps })
+    }
     setSaving(true)
     setError('')
     try {
@@ -68,12 +87,15 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
         started_at: newStartedAt,
         ...(newFinishedAt ? { finished_at: newFinishedAt } : {}),
       })
-      for (const ex of localExercises) {
-        await api.put(`${apiPrefix}/sessions/${session.id}/exercises/${ex.id}`, {
-          name: ex.name, sets: ex.sets, reps: ex.reps, weight_kg: ex.weight_kg,
-        })
+      const savedSets = new Map<number, WorkoutSet>()
+      for (const c of changed) {
+        await api.patch(`/api/live/sets/${c.set.id}`, { weight_kg: c.weight_kg, reps: c.reps })
+        savedSets.set(c.set.id, { ...c.set, weight_kg: c.weight_kg, reps: c.reps })
       }
-      onUpdated({ ...updated, exercises: localExercises })
+      const nextSets = sets.map(s => savedSets.get(s.id) ?? s)
+      setSets(nextSets)
+      setDrafts({})
+      onUpdated({ ...updated, sets: nextSets })
       setEditing(false)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
@@ -82,22 +104,14 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
     }
   }
 
-  async function deleteExercise(exercise: EditEx) {
-    if (!(await confirmAction(`Удалить упражнение «${exercise.name}»? Это нельзя отменить.`))) return
+  async function deleteSet(s: WorkoutSet) {
+    const text = formatSets([s])
+    if (!(await confirmAction(`Удалить подход «${s.exercise}» ${text}? Это нельзя отменить.`))) return
     try {
-      await api.delete(`${apiPrefix}/sessions/${session.id}/exercises/${exercise.id}`)
-      setLocalExercises(prev => prev.filter(e => e.id !== exercise.id))
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-    }
-  }
-
-  async function addExercise(data: { name: string; sets: number; reps: number; weight_kg: number }) {
-    try {
-      const entry = await api.post<ExerciseEntry>(`${apiPrefix}/sessions/${session.id}/exercises`, {
-        ...data, order: localExercises.length,
-      })
-      setLocalExercises(prev => [...prev, entry])
+      await api.delete(`/api/live/sets/${s.id}`)
+      const nextSets = sets.filter(x => x.id !== s.id)
+      setSets(nextSets)
+      onUpdated({ ...session, sets: nextSets })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
     }
@@ -113,7 +127,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
     }
   }
 
-  const vol = calcVolume(localExercises)
+  const vol = setsVolume(sets)
 
   if (!editing) {
     return (
@@ -136,27 +150,36 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
           <p className="hint mb-8" style={{ fontSize: 13, fontStyle: 'italic' }}>{localNotes}</p>
         )}
 
-        {localExercises.length > 0 ? (
+        {exercises.length > 0 ? (
           <>
-            {localExercises.map(ex => (
-              <div key={ex.id} className="flex-between" style={{ padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
-                <span style={{ fontSize: 14 }}>{ex.name}</span>
-                <span className="hint" style={{ fontSize: 13 }}>
-                  {ex.sets}×{ex.reps} @ <strong style={{ color: 'var(--accent2)' }}>{ex.weight_kg} кг</strong>
-                </span>
-              </div>
-            ))}
+            {exercises.map(ex => {
+              const mark = marks.get(ex.exercise)
+              return (
+                <div key={ex.exercise} className="session-ex">
+                  <div className="session-ex__line">
+                    <span className="session-ex__name">{ex.exercise}</span>
+                    <span className="session-ex__sets">{formatSets(ex.sets)}</span>
+                  </div>
+                  {(mark?.effort || mark?.note) && (
+                    <div className="session-ex__marks">
+                      {mark.effort && <span className="badge badge-orange">{EFFORT_LABELS[mark.effort]}</span>}
+                      {mark.note && <span>{mark.note}</span>}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
             {vol > 0 && (
               <div className="flex-between mt-8">
                 <span className="hint" style={{ fontSize: 12 }}>Объём</span>
                 <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--green)' }}>
-                  {Math.round(vol).toLocaleString()} кг
+                  {Math.round(vol).toLocaleString('ru-RU')} кг
                 </span>
               </div>
             )}
           </>
         ) : (
-          <p className="hint" style={{ fontSize: 13 }}>Упражнений нет</p>
+          <p className="hint" style={{ fontSize: 13 }}>Подходов нет</p>
         )}
       </div>
     )
@@ -207,43 +230,43 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
         />
       </div>
 
-      {localExercises.map((ex, i) => (
-        <div key={ex.id} style={{ background: 'var(--bg-input)', borderRadius: 10, padding: '10px 12px', marginBottom: 8 }}>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
-            <input
-              className="form-input"
-              style={{ fontWeight: 600, fontSize: 14, flex: 1 }}
-              value={ex.name}
-              onChange={e => setLocalExercises(prev => prev.map((item, j) => j === i ? { ...item, name: e.target.value } : item))}
-            />
-            <button
-              className="btn btn-ghost btn-sm"
-              style={{ width: 'auto', padding: '2px 8px', flexShrink: 0 }}
-              onClick={() => deleteExercise(ex)}
-            >✕</button>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-            {(['sets', 'reps', 'weight_kg'] as const).map(field => (
-              <div key={field}>
-                <label className="form-label">{field === 'sets' ? 'Подходы' : field === 'reps' ? 'Повт.' : 'кг'}</label>
+      {exercises.map(ex => (
+        <div key={ex.exercise} className="session-edit-ex">
+          <strong>{ex.exercise}</strong>
+          {ex.sets.map((s, i) => {
+            const draft = drafts[s.id] ?? draftOf(s)
+            const label = `${ex.exercise}, подход ${i + 1}`
+            return (
+              <div key={s.id} className="session-edit-set">
+                <span className="session-edit-set__no">
+                  {i + 1}{s.side ? (s.side === 'R' ? ' П' : ' Л') : ''}{s.warmup ? ' р' : ''}
+                </span>
                 <input
-                  type="number"
                   className="form-input"
-                  style={{ padding: '4px 8px', fontSize: 13 }}
-                  value={ex[field]}
-                  min={field === 'weight_kg' ? 0 : 1}
-                  step={field === 'weight_kg' ? 0.5 : 1}
-                  onChange={e => setLocalExercises(prev => prev.map((item, j) => j === i ? { ...item, [field]: +e.target.value } : item))}
+                  aria-label={`${label}: вес`}
+                  inputMode="decimal"
+                  value={draft.weight}
+                  onChange={e => editSet(s, 'weight', e.target.value)}
                 />
+                <span className="hint">{s.per_side ? 'кг/ст ×' : 'кг ×'}</span>
+                <input
+                  className="form-input"
+                  aria-label={`${label}: повторы`}
+                  inputMode="numeric"
+                  value={draft.reps}
+                  onChange={e => editSet(s, 'reps', e.target.value)}
+                />
+                <button
+                  className="btn btn-ghost btn-sm"
+                  aria-label={`Удалить: ${label}`}
+                  style={{ width: 'auto', padding: '2px 8px', flexShrink: 0 }}
+                  onClick={() => deleteSet(s)}
+                >✕</button>
               </div>
-            ))}
-          </div>
+            )
+          })}
         </div>
       ))}
-
-      <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, marginBottom: 10 }}>
-        <ExerciseForm compact onAdd={addExercise} />
-      </div>
 
       {error && <p className="form-error">{error}</p>}
 

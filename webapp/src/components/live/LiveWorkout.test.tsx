@@ -1,0 +1,347 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { LastSets, LiveExercise, LiveSession, LiveWorkout as Live } from '../../api/types'
+import { answerConfirm, bodiesOf, mockApi, requests, type MockRequest, type Route } from '../../test/mockApi'
+import LiveWorkout from './LiveWorkout'
+
+const CURL = 'Подъём гантелей на бицепс'
+const SQUAT = 'Присед'
+
+const lastOf = (weight: number, count: number, reps = 10): LastSets => ({
+  date: '2026-09-25',
+  sets: Array.from({ length: count }, () => ({ weight_kg: weight, per_side: false, reps, side: null, warmup: false })),
+})
+
+const exercise = (name: string, fields: Partial<LiveExercise> = {}): LiveExercise => ({
+  exercise: name, order: 1, effort: null, note: null, last: lastOf(12, 5), sets: [], ...fields,
+})
+
+const me = (exercises = [exercise(CURL)]): LiveSession => ({ session_id: 41, user: { id: 1, first_name: 'Тренер' }, exercises })
+const client = (exercises = [exercise(SQUAT, { last: lastOf(60, 3, 8) })]): LiveSession =>
+  ({ session_id: 42, user: { id: 5, first_name: 'Иван' }, exercises })
+
+const workout = (...sessions: LiveSession[]): Live => ({ joint_id: null, started_at: '2026-10-04T15:32:00Z', sessions })
+
+const DICTIONARY = {
+  format: 'trena-exercises', version: 1, groups: ['ноги', 'руки'],
+  exercises: [
+    { name: SQUAT, group: 'ноги', synonyms: ['приседания', 'squat'], custom: false },
+    { name: CURL, group: 'руки', synonyms: ['бицепс на скамье'], custom: false },
+    { name: 'Разгибания на блоке', group: 'руки', synonyms: ['трицепс на блоке', 'французский жим на блоке'], custom: false },
+  ],
+}
+
+let nextSetId = 900
+/** The server's answer to a recorded set. */
+const storeSet = ({ body }: MockRequest) => ({
+  id: nextSetId++, set_no: body.set_no, weight_kg: body.weight_kg, per_side: body.per_side, reps: body.reps,
+  side: body.side, warmup: body.warmup, rpe: null, client_uid: body.client_uid,
+})
+
+function setup(live: Live, extra: Record<string, Route> = {}) {
+  nextSetId = 900
+  const fetchMock = mockApi({
+    '/api/exercises': DICTIONARY,
+    'POST /api/live/sessions/41/sets': storeSet,
+    'POST /api/live/sessions/42/sets': storeSet,
+    ...extra,
+  })
+  const onFinished = vi.fn()
+  render(<LiveWorkout initial={live} meId={1} onClose={() => {}} onFinished={onFinished} />)
+  return { fetchMock, onFinished }
+}
+
+const rows = () => within(screen.getByRole('list', { name: 'Подходы' })).getAllByRole('listitem')
+const rowTexts = () => rows().map(r => r.querySelector('.set-row__value')!.textContent)
+const activeIndex = () => rows().findIndex(r => r.getAttribute('aria-current') === 'step')
+const check = (n: number) => fireEvent.click(screen.getByRole('button', { name: `Записать подход ${n}` }))
+const heading = () => screen.getByRole('heading', { level: 2 }).textContent
+
+describe('Workout screen: rows', () => {
+  it('prefills the rows from the last time', () => {
+    setup(workout(me()))
+    expect(heading()).toBe(CURL)
+    expect(screen.getByText('прошлый раз 25.09: 12×10 ×5')).toBeTruthy()
+    expect(rowTexts()).toEqual(Array(5).fill('12 × 10'))
+    expect(activeIndex()).toBe(0)
+  })
+
+  it('first time: five rows of 10 with no weight, ✓ waits for the weight', () => {
+    setup(workout(me([exercise(CURL, { last: null })])))
+    expect(rowTexts()).toEqual(Array(5).fill('— × 10'))
+    const checkButton = screen.getByRole('button', { name: 'Записать подход 1' }) as HTMLButtonElement
+    expect(checkButton.disabled).toBe(true)
+
+    fireEvent.change(screen.getByLabelText('Вес, кг'), { target: { value: '7,5' } })
+    fireEvent.blur(screen.getByLabelText('Вес, кг'))
+    expect(checkButton.disabled).toBe(false)
+    expect(rowTexts()).toEqual(Array(5).fill('7,5 × 10'))
+  })
+})
+
+describe('Workout screen: ✓ records one set', () => {
+  it('✓ sends the set and makes the next row active', async () => {
+    const { fetchMock } = setup(workout(me()))
+
+    check(1)
+
+    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
+    const [body] = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
+    expect(body).toEqual({
+      client_uid: expect.stringMatching(/^[0-9a-f-]{36}$/), exercise: CURL, set_no: 1,
+      weight_kg: 12, per_side: false, reps: 10, side: null, warmup: false,
+    })
+    expect(activeIndex()).toBe(1)
+    expect(screen.getByRole('button', { name: 'Записать подход 2' })).toBeTruthy()
+
+    check(2)
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
+    const second = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[1]
+    expect(second.set_no).toBe(2)
+    expect(second.client_uid).not.toBe(body.client_uid)
+  })
+
+  it('a changed weight goes to the rows not recorded yet; recorded rows keep theirs', async () => {
+    setup(workout(me()))
+    check(1)
+    await waitFor(() => expect(activeIndex()).toBe(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Вес +0,5' }))
+    expect(rowTexts()).toEqual(['12 × 10', '15 × 10', '15 × 10', '15 × 10', '15 × 10'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Повторы −1' }))
+    expect(rowTexts()).toEqual(['12 × 10', '15 × 9', '15 × 10', '15 × 10', '15 × 10'])  // reps do not carry over
+
+    const weight = screen.getByLabelText('Вес, кг')
+    fireEvent.focus(weight)
+    fireEvent.change(weight, { target: { value: '16,5' } })
+    fireEvent.keyDown(weight, { key: 'Enter' })
+    fireEvent.blur(weight)
+    expect(rowTexts()).toEqual(['12 × 10', '16,5 × 9', '16,5 × 10', '16,5 × 10', '16,5 × 10'])
+  })
+
+  it('«чередовать» switches to the next participant after ✓', async () => {
+    const { fetchMock } = setup(workout(me(), client()))
+    expect(screen.getByRole('button', { name: '⇄ чередовать' }).getAttribute('aria-pressed')).toBe('true')
+    expect(heading()).toBe(CURL)
+
+    check(1)
+    expect(heading()).toBe(SQUAT)
+    expect(screen.getByRole('button', { name: 'Иван' }).getAttribute('aria-pressed')).toBe('true')
+    expect(rowTexts()).toEqual(['60 × 8', '60 × 8', '60 × 8'])
+
+    check(1)
+    expect(heading()).toBe(CURL)
+    expect(activeIndex()).toBe(1)  // my next set
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/sets')).toHaveLength(1))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/sets')[0]).toMatchObject({ exercise: SQUAT, weight_kg: 60, reps: 8 })
+
+    fireEvent.click(screen.getByRole('button', { name: '⇄ чередовать' }))
+    check(2)
+    expect(heading()).toBe(CURL)  // alternation is off: stays with me
+  })
+
+  it('«Отменить» deletes the set and the row is planned again', async () => {
+    const { fetchMock } = setup(workout(me(), client()), { 'DELETE /api/live/sets/900': null })
+    check(1)
+    expect(heading()).toBe(SQUAT)
+    expect(screen.getByRole('status').textContent).toContain('Я: подход 1 записан')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }))
+
+    await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
+    await waitFor(() => expect(heading()).toBe(CURL))  // back where the set was recorded
+    expect(activeIndex()).toBe(0)
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('«Отменить» disappears after 3 seconds', async () => {
+    vi.useFakeTimers()
+    try {
+      setup(workout(me()))
+      check(1)
+      expect(screen.getByRole('button', { name: 'Отменить' })).toBeTruthy()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a network error marks the row «не сохранено ↻»; a tap repeats the same request', async () => {
+    let attempts = 0
+    const { fetchMock } = setup(workout(me()), {
+      'POST /api/live/sessions/41/sets': (req: MockRequest) => {
+        attempts += 1
+        if (attempts === 1) throw new TypeError('Failed to fetch')
+        return storeSet(req)
+      },
+    })
+
+    check(1)
+    const failed = await screen.findByText('не сохранено ↻')
+    expect(activeIndex()).toBe(1)  // the workout goes on
+
+    fireEvent.click(failed.closest('button')!)
+
+    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
+    const [first, retry] = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
+    expect(retry).toEqual(first)
+    expect(screen.queryByText('не сохранено ↻')).toBeNull()
+  })
+})
+
+describe('Workout screen: rows menu and toggles', () => {
+  it('long press: a row becomes a warm-up, or is deleted', async () => {
+    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': null, 'DELETE /api/live/sets/900': null })
+
+    fireEvent.contextMenu(rows()[4].querySelector('.set-row__body')!)
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Подход 5' })).getByRole('button', { name: 'Удалить' }))
+    expect(rows()).toHaveLength(4)
+
+    fireEvent.contextMenu(rows()[0].querySelector('.set-row__body')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Разминка' }))
+    expect(within(rows()[0]).getByText('разминка')).toBeTruthy()
+    check(1)
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[0].warmup).toBe(true)
+
+    // a recorded set: warm-up off is a PATCH, delete asks first
+    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
+    fireEvent.contextMenu(rows()[0].querySelector('.set-row__body')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Не разминка' }))
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ warmup: false }]))
+
+    const confirm = answerConfirm(true)
+    fireEvent.contextMenu(rows()[0].querySelector('.set-row__body')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
+    await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
+    expect(confirm).toHaveBeenCalledWith('Удалить подход 1 (12×10)? Это нельзя отменить.')
+    expect(rows()).toHaveLength(3)
+  })
+
+  it('«вес на сторону» shows the total; «по сторонам П/Л» makes pairs with one numbering', async () => {
+    const { fetchMock } = setup(workout(me([exercise(CURL, { last: lastOf(25, 2) })])))
+
+    fireEvent.click(screen.getByRole('button', { name: 'вес на сторону' }))
+    expect(screen.getByText('= 50 кг всего')).toBeTruthy()
+    expect(rowTexts()).toEqual(['25/ст × 10', '25/ст × 10'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'по сторонам П/Л' }))
+    expect(rows().map(r => r.querySelector('.set-row__no')!.textContent)).toEqual(['1П', '2Л', '3П', '4Л'])
+
+    check(1)
+    check(2)
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets').map(b => [b.set_no, b.side, b.per_side]))
+      .toEqual([[1, 'R', true], [2, 'L', true]])
+  })
+
+  it('takes «вес на сторону» and sides from the last time', () => {
+    const last: LastSets = {
+      date: '2026-09-25',
+      sets: [
+        { weight_kg: 20, per_side: true, reps: 12, side: 'R', warmup: false },
+        { weight_kg: 20, per_side: true, reps: 12, side: 'L', warmup: false },
+      ],
+    }
+    setup(workout(me([exercise(CURL, { last })])))
+    expect(screen.getByRole('button', { name: 'вес на сторону' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'по сторонам П/Л' }).getAttribute('aria-pressed')).toBe('true')
+    expect(rows().map(r => r.querySelector('.set-row__no')!.textContent)).toEqual(['1П', '2Л'])
+  })
+
+  it('a recorded set is corrected with a PATCH', async () => {
+    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': null })
+    check(1)
+    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
+
+    fireEvent.click(rows()[0].querySelector('.set-row__body')!)
+    expect(screen.getByText('Правка подхода 1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Повторы −1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ weight_kg: 12, reps: 9 }]))
+    await waitFor(() => expect(rowTexts()[0]).toBe('12 × 9'))
+    expect(rowTexts()[1]).toBe('12 × 10')  // a correction does not carry over
+  })
+})
+
+describe('Workout screen: exercise marks and list', () => {
+  it('effort and note are PATCHed on the exercise', async () => {
+    const marked = (fields: object) => ({ ...me(), exercises: [{ ...exercise(CURL), ...fields }] })
+    const { fetchMock } = setup(workout(me()), {
+      [`PATCH /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`]: ({ body }: MockRequest) => marked(body),
+    })
+    const url = `PATCH /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`
+
+    fireEvent.click(screen.getByRole('button', { name: 'отказ с первого' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'отказ с первого' }).getAttribute('aria-pressed')).toBe('true'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'заметка' }))
+    fireEvent.change(screen.getByLabelText('Заметка'), { target: { value: 'локти прижать' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
+    await screen.findByText('локти прижать')
+
+    expect(bodiesOf(fetchMock, url)).toEqual([{ effort: 'fail_first' }, { note: 'локти прижать' }])
+  })
+
+  it('«+ упражнение» finds by synonym ignoring case and ё; «Добавить новое» saves name and group', async () => {
+    const withExercise = (name: string, group?: string) => ({
+      ...me(), exercises: [exercise(CURL), exercise(name, { order: 2, last: null, ...(group ? {} : {}) })],
+    })
+    const { fetchMock } = setup(workout(me()), {
+      'POST /api/live/sessions/41/exercises': ({ body }: MockRequest) => withExercise(body.exercise),
+      'POST /api/exercises/custom': ({ body }: MockRequest) => ({ name: body.name, group: body.group, synonyms: [], custom: true }),
+    })
+    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
+
+    fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
+    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'ФРАНЦУЗСКИЙ' } })
+    fireEvent.click(await screen.findByRole('button', { name: /Разгибания на блоке/ }))
+
+    await waitFor(() => expect(heading()).toBe('Разгибания на блоке'))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: 'Разгибания на блоке' }])
+    expect(screen.getByRole('button', { name: /‹ пред/ })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
+    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'Тяга Ёлкина' } })
+    expect(screen.queryByRole('button', { name: /Разгибания/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '+ Добавить новое: «Тяга Ёлкина»' }))
+    fireEvent.click(screen.getByRole('button', { name: 'руки' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить и выбрать' }))
+
+    await waitFor(() => expect(heading()).toBe('Тяга Ёлкина'))
+    expect(bodiesOf(fetchMock, 'POST /api/exercises/custom')).toEqual([{ name: 'Тяга Ёлкина', group: 'руки' }])
+  })
+
+  it('‹ пред. and след. move between the exercises of this person', () => {
+    setup(workout(me([exercise(CURL), exercise('Разгибания на блоке', { order: 2 })])))
+    fireEvent.click(screen.getByRole('button', { name: /след\.: Разгибания на блоке/ }))
+    expect(heading()).toBe('Разгибания на блоке')
+    fireEvent.click(screen.getByRole('button', { name: '‹ пред.' }))
+    expect(heading()).toBe(CURL)
+  })
+})
+
+describe('Workout screen: finish', () => {
+  it('«Завершить» shows a summary per participant, then finishes the workout', async () => {
+    const { fetchMock, onFinished } = setup(workout(me(), client()), { 'POST /api/live/finish': { finished: [41], deleted: [42] } })
+    fireEvent.click(screen.getByRole('button', { name: '⇄ чередовать' }))  // stay with me
+    check(1)
+    check(2)
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    const summary = screen.getByRole('dialog', { name: 'Завершить тренировку?' })
+    expect(within(summary).getByText('1 упражнение · 2 подхода')).toBeTruthy()
+    expect(within(summary).getByText('12×10 ×2')).toBeTruthy()
+    expect(within(summary).getByText('Иван')).toBeTruthy()
+    expect(within(summary).getByText('Нет ни одного подхода — эта тренировка не сохранится.')).toBeTruthy()
+
+    fireEvent.click(within(summary).getByRole('button', { name: 'Завершить' }))
+    await waitFor(() => expect(onFinished).toHaveBeenCalled())
+    expect(requests(fetchMock)).toContain('POST /api/live/finish')
+  })
+})

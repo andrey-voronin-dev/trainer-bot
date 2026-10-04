@@ -31,13 +31,28 @@ export interface AdminBookingSlot {
   username: string | null
 }
 
-export interface ExerciseEntry {
+/** One set as stored: the weight as entered (per side if per_side), 0 = body weight. */
+export interface WorkoutSet {
   id: number
-  name: string
-  sets: number
-  reps: number
+  exercise: string
+  set_no: number
   weight_kg: number
+  per_side: boolean
+  reps: number
+  side: 'R' | 'L' | null
+  warmup: boolean
+  rpe: number | null
+  client_uid: string
+}
+
+export type Effort = 'easy' | 'fail_first' | 'assisted'
+
+/** An exercise of a workout with its marks. */
+export interface SessionExercise {
+  exercise: string
   order: number
+  effort: Effort | null
+  note: string | null
 }
 
 export interface WorkoutSession {
@@ -46,7 +61,8 @@ export interface WorkoutSession {
   started_at: string
   finished_at: string | null
   notes: string | null
-  exercises: ExerciseEntry[]
+  exercises: SessionExercise[]
+  sets: WorkoutSet[]
 }
 
 export interface SessionsListResponse {
@@ -136,4 +152,66 @@ export interface WeekStats {
   total_volume_week: number
   total_sessions_week: number
   week_start_iso: string
+}
+
+// ── Workout in progress (/api/live) ─────────────────────────────────────
+
+export interface LastSet {
+  weight_kg: number
+  per_side: boolean
+  reps: number
+  side: 'R' | 'L' | null
+  warmup: boolean
+}
+
+/** The person's sets of this exercise in their last finished workout. */
+export interface LastSets {
+  date: string  // Moscow date, "YYYY-MM-DD"
+  sets: LastSet[]
+}
+
+export type LiveSet = Omit<WorkoutSet, 'exercise'>
+
+export interface LiveExercise extends SessionExercise {
+  last: LastSets | null
+  sets: LiveSet[]
+}
+
+export interface LiveSession {
+  session_id: number
+  user: { id: number; first_name: string }
+  exercises: LiveExercise[]
+}
+
+export interface LiveWorkout {
+  joint_id: string | null
+  started_at: string  // UTC, "…Z"
+  sessions: LiveSession[]
+}
+
+export interface NewSetRequest {
+  client_uid: string
+  exercise: string
+  set_no: number
+  weight_kg: number
+  per_side: boolean
+  reps: number
+  side: 'R' | 'L' | null
+  warmup: boolean
+}
+
+// ── Exercise dictionary (/api/exercises) ────────────────────────────────
+
+export interface DictionaryExercise {
+  name: string
+  group: string
+  synonyms: string[]
+  custom: boolean
+}
+
+export interface ExerciseDictionary {
+  format: string
+  version: number
+  groups: string[]
+  exercises: DictionaryExercise[]
 }
