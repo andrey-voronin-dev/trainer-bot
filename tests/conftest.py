@@ -186,6 +186,47 @@ async def save_workout(
         await s.commit()
 
 
+async def add_session(
+    session_factory,
+    user_id: int,
+    sets: list[dict],
+    started_at: datetime | None = None,
+    finished: bool = True,
+    marks: dict[str, dict] | None = None,
+    **session_fields,
+) -> int:
+    """A session with exactly these sets. Each set: exercise, weight_kg, reps and optionally
+    per_side, side, warmup, rpe, set_no (default: next for the exercise). marks:
+    {exercise: {"effort": ..., "note": ...}}. Returns the session id."""
+    from datetime import timedelta
+
+    from bot.db.models import SessionExercise, WorkoutSession, WorkoutSet
+    from bot.db.queries import new_client_uid
+
+    started_at = started_at or datetime(2026, 1, 1, 10)
+    ws = WorkoutSession(
+        user_id=user_id, started_at=started_at,
+        finished_at=started_at + timedelta(hours=1) if finished else None, **session_fields,
+    )
+    names = list(dict.fromkeys(s["exercise"] for s in sets)) + [n for n in (marks or {}) if n not in {s["exercise"] for s in sets}]
+    ws.exercise_list = [
+        SessionExercise(exercise=name, order=i, **(marks or {}).get(name, {})) for i, name in enumerate(names, start=1)
+    ]
+    numbers: dict[str, int] = {}
+    for spec in sets:
+        numbers[spec["exercise"]] = spec.get("set_no", numbers.get(spec["exercise"], 0) + 1)
+        ws.sets.append(WorkoutSet(
+            exercise=spec["exercise"], set_no=numbers[spec["exercise"]], weight_kg=spec["weight_kg"],
+            reps=spec["reps"], per_side=spec.get("per_side", False), side=spec.get("side"),
+            warmup=spec.get("warmup", False), rpe=spec.get("rpe"), client_uid=new_client_uid(),
+            created_at=started_at, updated_at=started_at,
+        ))
+    async with session_factory() as s:
+        s.add(ws)
+        await s.commit()
+        return ws.id
+
+
 def texts(requests: list[TelegramMethod]) -> list[str]:
     """Text or caption of every outgoing message in the order they were sent."""
     out = []
@@ -245,13 +286,17 @@ def tma_auth(user_id: int, first_name: str = "Тест", username: str | None = 
 
 
 class FakeBot:
-    """Stand-in for aiogram.Bot where code only calls send_message."""
+    """Stand-in for aiogram.Bot where code only calls send_message / send_document."""
 
     def __init__(self) -> None:
         self.sent: list[tuple[int, str]] = []
+        self.documents: list[dict] = []
 
     async def send_message(self, chat_id: int, text: str, **kwargs) -> None:
         self.sent.append((chat_id, text))
+
+    async def send_document(self, chat_id: int, document, caption: str | None = None, **kwargs) -> None:
+        self.documents.append({"chat_id": chat_id, "filename": document.filename, "data": document.data, "caption": caption})
 
 
 @asynccontextmanager

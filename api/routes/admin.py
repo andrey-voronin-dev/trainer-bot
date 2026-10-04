@@ -3,22 +3,23 @@ import logging
 from datetime import date as dtdate, datetime, timedelta
 
 from aiogram import Bot
+from aiogram.types import BufferedInputFile
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from api.auth import get_current_user
 from api.deps import get_bot, get_db_session
 from api.schemas import (
     AddExerciseRequest,
+    ExportRequest,
+    ExportResponse,
     AdminBookingSlot,
     AdminCreateBookingRequest,
     AdminUserSchema,
     BodyWeightEntrySchema,
     BookingSchema,
     ClientProfileResponse,
-    ExerciseEntrySchema,
+    SetRunSchema,
     ExercisePRSchema,
     ExerciseProgressPoint,
     ExerciseProgressResponse,
@@ -31,16 +32,17 @@ from api.schemas import (
     WeekDayStats,
     WeekStatsResponse,
     WorkoutSessionSchema,
+    session_schema,
 )
 from bot.config import settings
-from bot.db.models import User, WorkoutSession
+from bot.db.models import User
 from bot.db.queries import (
-    add_exercise,
+    add_exercise_run,
     cancel_booking_admin,
     count_recent_sessions,
     create_booking,
     delete_bodyweight_entry,
-    delete_exercise,
+    delete_exercise_run,
     delete_session,
     get_all_users,
     get_booked_slots_with_users,
@@ -53,8 +55,10 @@ from bot.db.queries import (
     get_user_bookings,
     get_user_profile_summary,
     get_week_stats,
-    update_exercise,
+    load_session,
+    update_exercise_run,
 )
+from bot.export import build_export, export_caption
 from bot.timefmt import format_slot_msk
 
 log = logging.getLogger(__name__)
@@ -183,7 +187,7 @@ async def admin_client_sessions(
     )
     has_more = False if date_obj else await count_recent_sessions(db, client_id, offset=offset + limit)
     return SessionsListResponse(
-        sessions=[WorkoutSessionSchema.model_validate(s) for s in sessions],
+        sessions=[session_schema(s) for s in sessions],
         has_more=has_more,
     )
 
@@ -284,13 +288,8 @@ async def admin_patch_session(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
 ) -> WorkoutSessionSchema:
-    result = await db.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_id, WorkoutSession.user_id == client_id)
-        .options(selectinload(WorkoutSession.exercises))
-    )
-    ws = result.scalar_one_or_none()
-    if ws is None:
+    ws = await load_session(db, session_id)
+    if ws is None or ws.user_id != client_id:
         raise HTTPException(status_code=404, detail="Session not found")
 
     fields = body.model_fields_set
@@ -302,7 +301,7 @@ async def admin_patch_session(
         ws.finished_at = body.finished_at.replace(tzinfo=None)
     elif body.duration_min is not None:
         ws.started_at = datetime.utcnow() - timedelta(minutes=body.duration_min)
-    return WorkoutSessionSchema.model_validate(ws)
+    return session_schema(ws)
 
 
 @router.delete("/admin/clients/{client_id}/sessions/{session_id}", status_code=204)
@@ -318,30 +317,24 @@ async def admin_delete_session(
         raise HTTPException(status_code=404, detail="Session not found")
 
 
-@router.post("/admin/clients/{client_id}/sessions/{session_id}/exercises", response_model=ExerciseEntrySchema)
+@router.post("/admin/clients/{client_id}/sessions/{session_id}/exercises", response_model=SetRunSchema)
 async def admin_add_exercise(
     client_id: int,
     session_id: int,
     body: AddExerciseRequest,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
-    ws = await db.get(WorkoutSession, session_id)
-    if ws is None or ws.user_id != client_id:
+) -> SetRunSchema:
+    try:
+        entry = await add_exercise_run(
+            db, session_id, client_id, body.name, body.sets, body.reps, body.weight_kg,
+        )
+    except ValueError:
         raise HTTPException(status_code=404, detail="Session not found")
-    entry = await add_exercise(
-        db,
-        session_id=session_id,
-        name=body.name,
-        sets=body.sets,
-        reps=body.reps,
-        weight_kg=body.weight_kg,
-        order=body.order,
-    )
-    return ExerciseEntrySchema.model_validate(entry)
+    return SetRunSchema(**entry)
 
 
-@router.put("/admin/clients/{client_id}/sessions/{session_id}/exercises/{exercise_id}", response_model=ExerciseEntrySchema)
+@router.put("/admin/clients/{client_id}/sessions/{session_id}/exercises/{exercise_id}", response_model=SetRunSchema)
 async def admin_update_exercise(
     client_id: int,
     session_id: int,
@@ -349,13 +342,13 @@ async def admin_update_exercise(
     body: UpdateExerciseRequest,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
+) -> SetRunSchema:
     try:
-        entry = await update_exercise(
+        entry = await update_exercise_run(
             db, exercise_id, session_id, client_id,
             body.name, body.sets, body.reps, body.weight_kg,
         )
-        return ExerciseEntrySchema.model_validate(entry)
+        return SetRunSchema(**entry)
     except ValueError:
         raise HTTPException(status_code=404, detail="Exercise not found")
 
@@ -369,7 +362,7 @@ async def admin_delete_exercise(
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     try:
-        await delete_exercise(db, exercise_id, session_id, client_id)
+        await delete_exercise_run(db, exercise_id, session_id, client_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Exercise not found")
 
@@ -385,3 +378,24 @@ async def admin_delete_bodyweight(
         await delete_bodyweight_entry(db, entry_id, client_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Entry not found")
+
+
+# --- Export for the external analysis base ---------------------------
+
+@router.post("/admin/export", response_model=ExportResponse)
+async def admin_export(
+    body: ExportRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db_session),
+    bot: Bot = Depends(get_bot),
+) -> ExportResponse:
+    """The bot sends the archive to the trainer's chat (same as /export)."""
+    export = await build_export(db, body.days)
+    try:
+        await bot.send_document(
+            admin.id, BufferedInputFile(export.content, export.filename), caption=export_caption(export)
+        )
+    except Exception:
+        log.exception("Could not send the export to %s", admin.id)
+        raise HTTPException(status_code=502, detail="Could not send the file in Telegram")
+    return ExportResponse(filename=export.filename, sent_to=admin.id)

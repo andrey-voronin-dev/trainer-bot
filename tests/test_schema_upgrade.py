@@ -1,6 +1,7 @@
-"""Item: existing tables get the columns the models gained since an older version.
-The database below is shaped like one created by an older bot: no favorites,
-no exercise order, bookings without status/reminder flags, no templates."""
+"""upgrade_schema: existing tables get the columns the models gained since an older
+version (kept for future model changes). The database below is shaped like one
+created by an older bot: no favorites, sessions without joint_id/created_by,
+bookings without status/reminder flags, no templates."""
 from datetime import datetime, timedelta
 
 import pytest
@@ -24,13 +25,6 @@ OLD_SCHEMA = [
         started_at DATETIME NOT NULL,
         finished_at DATETIME,
         notes VARCHAR(512))""",
-    """CREATE TABLE exercise_entries (
-        id INTEGER NOT NULL PRIMARY KEY,
-        session_id INTEGER NOT NULL REFERENCES workout_sessions (id),
-        name VARCHAR(128) NOT NULL,
-        sets INTEGER NOT NULL,
-        reps INTEGER NOT NULL,
-        weight_kg FLOAT NOT NULL)""",
     """CREATE TABLE bodyweight_entries (
         id INTEGER NOT NULL PRIMARY KEY,
         user_id BIGINT NOT NULL REFERENCES users (id),
@@ -48,8 +42,6 @@ OLD_DATA = [
     "INSERT INTO users (id, username, first_name) VALUES (1, 'old_user', 'Старый')",
     "INSERT INTO workout_sessions (id, user_id, started_at, finished_at, notes) "
     "VALUES (1, 1, '2026-04-01 10:00:00', '2026-04-01 11:00:00', 'Ноги')",
-    "INSERT INTO exercise_entries (session_id, name, sets, reps, weight_kg) VALUES (1, 'Присед', 5, 5, 100)",
-    "INSERT INTO exercise_entries (session_id, name, sets, reps, weight_kg) VALUES (1, 'Выпады', 3, 12, 20)",
     "INSERT INTO bodyweight_entries (user_id, weight_kg, logged_at) VALUES (1, 82.5, '2026-04-01 09:00:00')",
     f"INSERT INTO bookings (id, user_id, slot_time) VALUES (1, 1, '{SLOT:%Y-%m-%d %H:%M:%S}')",
 ]
@@ -79,15 +71,17 @@ async def test_old_database_gets_new_columns_and_keeps_data(old_db):
     await init_db()
 
     assert "favorite_exercises" in await _columns("users")
-    assert "order" in await _columns("exercise_entries")
+    assert {"joint_id", "created_by"} <= await _columns("workout_sessions")
     assert {"status", "reminder_24h_sent", "reminder_1h_sent"} <= await _columns("bookings")
     async with engine.connect() as conn:
         tables = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
-    assert {"workout_templates", "template_exercises", "fsm_states"} <= tables
+        session_indexes = await conn.run_sync(lambda c: {i["name"] for i in inspect(c).get_indexes("workout_sessions")})
+    assert {"workout_sets", "session_exercises", "custom_exercises", "workout_templates", "fsm_states"} <= tables
+    assert "ix_workout_sessions_joint_id" in session_indexes  # index of an added column
 
     # Old rows are intact and got the model defaults.
     assert await _rows("SELECT id, first_name, favorite_exercises FROM users") == [(1, "Старый", None)]
-    assert await _rows('SELECT name, "order" FROM exercise_entries ORDER BY id') == [("Присед", 0), ("Выпады", 0)]
+    assert await _rows("SELECT id, notes, joint_id, created_by FROM workout_sessions") == [(1, "Ноги", None, None)]
     assert await _rows("SELECT status, reminder_24h_sent, reminder_1h_sent FROM bookings") == [("active", 0, 0)]
     assert await _rows("SELECT weight_kg FROM bodyweight_entries") == [(82.5,)]
 
@@ -106,7 +100,7 @@ async def test_app_works_on_an_upgraded_old_database(old_db):
     async with api_client() as api:
         assert (await api.get("/api/auth/me", headers=headers)).status_code == 200
         sessions = (await api.get("/api/sessions", headers=headers)).json()["sessions"]
-        assert [e["name"] for e in sessions[0]["exercises"]] == ["Присед", "Выпады"]
+        assert [(s["notes"], s["sets"]) for s in sessions] == [("Ноги", [])]
         assert [b["id"] for b in (await api.get("/api/bookings/my", headers=headers)).json()] == [1]
         favorites = await api.put("/api/favorites", json={"exercises": ["Присед"]}, headers=headers)
         assert favorites.json() == ["Присед"]
@@ -121,7 +115,7 @@ async def test_app_works_on_an_upgraded_old_database(old_db):
     harness = BotHarness()
     user = harness.user(user_id=1, first_name="Старый", username="old_user")
     (history,) = texts(await harness.send(user, "/history"))
-    assert "Присед: 5×5" in history
+    assert '1. 01.04.2026 — "Ноги" (0 упр.)' in history
     await harness.send(user, "/newworkout")
     assert await harness.state(user) == "WorkoutFSM:waiting_for_session_notes"
 

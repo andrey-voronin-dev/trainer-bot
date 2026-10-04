@@ -92,3 +92,4 @@ def upgrade_schema(conn: Connection, metadata: MetaData) -> list[str]:
             if column.name in index.columns:
                 index.create(conn, checkfirst=True)
     return statements
+

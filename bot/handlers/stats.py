@@ -16,6 +16,7 @@ from bot.keyboards.inline import (
     stats_menu_kb,
 )
 from bot.keyboards.reply import BTN_HISTORY, BTN_STATS
+from bot.setfmt import format_sets
 from bot.timefmt import format_date_msk, to_msk
 
 router = Router()
@@ -155,12 +156,14 @@ async def _send_history_page(
         for i, ws in enumerate(sessions, start=page * PAGE_SIZE + 1):
             date_str = format_date_msk(ws.started_at)
             title = f'"{escape(ws.notes)}"' if ws.notes else f"#{ws.id}"
+            by_exercise: dict[str, list] = {}
+            for s in queries.ordered_sets(ws):
+                by_exercise.setdefault(s.exercise, []).append(s)
             ex_lines = "\n".join(
-                f"    • {escape(e.name)}: {e.sets}×{e.reps} @ {e.weight_kg} кг"
-                for e in ws.exercises
+                f"    • {escape(name)}: {format_sets(sets)}" for name, sets in by_exercise.items()
             )
             ex_block = f"\n{ex_lines}" if ex_lines else ""
-            lines.append(f"{i}. {date_str} — {title} ({len(ws.exercises)} упр.){ex_block}")
+            lines.append(f"{i}. {date_str} — {title} ({len(by_exercise)} упр.){ex_block}")
 
         text = "📋 <b>История тренировок:</b>\n\n" + "\n\n".join(lines)
 

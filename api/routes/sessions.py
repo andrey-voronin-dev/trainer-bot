@@ -1,30 +1,30 @@
 from datetime import datetime, date as dtdate, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from bot.db.models import User, WorkoutSession
+from bot.db.models import User
 from bot.db.queries import (
-    add_exercise,
+    add_exercise_run,
     count_recent_sessions,
     create_finished_session,
-    delete_exercise,
+    delete_exercise_run,
     delete_session,
     get_recent_sessions,
-    update_exercise,
+    load_session,
+    update_exercise_run,
 )
 from api.auth import get_current_user
 from api.deps import get_db_session
 from api.schemas import (
     AddExerciseRequest,
     CreateSessionRequest,
-    ExerciseEntrySchema,
+    SetRunSchema,
     SessionsListResponse,
     UpdateExerciseRequest,
     UpdateSessionRequest,
     WorkoutSessionSchema,
+    session_schema,
 )
 
 router = APIRouter()
@@ -47,7 +47,7 @@ async def list_sessions(
     )
     has_more = False if date_obj else await count_recent_sessions(db, current_user.id, offset=offset + limit)
     return SessionsListResponse(
-        sessions=[WorkoutSessionSchema.model_validate(s) for s in sessions],
+        sessions=[session_schema(s) for s in sessions],
         has_more=has_more,
     )
 
@@ -64,29 +64,23 @@ async def new_session(
         db, current_user.id, body.notes, started_at, finished_at,
         [ex.model_dump() for ex in body.exercises],
     )
-    return WorkoutSessionSchema.model_validate(ws)
+    return session_schema(ws)
 
 
-@router.post("/sessions/{session_id}/exercises", response_model=ExerciseEntrySchema)
+@router.post("/sessions/{session_id}/exercises", response_model=SetRunSchema)
 async def append_exercise(
     session_id: int,
     body: AddExerciseRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
-    ws = await db.get(WorkoutSession, session_id)
-    if ws is None or ws.user_id != current_user.id:
+) -> SetRunSchema:
+    try:
+        entry = await add_exercise_run(
+            db, session_id, current_user.id, body.name, body.sets, body.reps, body.weight_kg,
+        )
+    except ValueError:
         raise HTTPException(status_code=404, detail="Session not found")
-    entry = await add_exercise(
-        db,
-        session_id=session_id,
-        name=body.name,
-        sets=body.sets,
-        reps=body.reps,
-        weight_kg=body.weight_kg,
-        order=body.order,
-    )
-    return ExerciseEntrySchema.model_validate(entry)
+    return SetRunSchema(**entry)
 
 
 @router.patch("/sessions/{session_id}", response_model=WorkoutSessionSchema)
@@ -96,13 +90,8 @@ async def patch_session(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> WorkoutSessionSchema:
-    result = await db.execute(
-        select(WorkoutSession)
-        .where(WorkoutSession.id == session_id, WorkoutSession.user_id == current_user.id)
-        .options(selectinload(WorkoutSession.exercises))
-    )
-    ws = result.scalar_one_or_none()
-    if ws is None:
+    ws = await load_session(db, session_id)
+    if ws is None or ws.user_id != current_user.id:
         raise HTTPException(status_code=404, detail="Session not found")
 
     fields = body.model_fields_set
@@ -116,23 +105,23 @@ async def patch_session(
         # Backdate started_at so that subsequent POST /finish (which sets
         # finished_at = now) yields a session of the requested length.
         ws.started_at = datetime.utcnow() - timedelta(minutes=body.duration_min)
-    return WorkoutSessionSchema.model_validate(ws)
+    return session_schema(ws)
 
 
-@router.put("/sessions/{session_id}/exercises/{exercise_id}", response_model=ExerciseEntrySchema)
+@router.put("/sessions/{session_id}/exercises/{exercise_id}", response_model=SetRunSchema)
 async def patch_exercise(
     session_id: int,
     exercise_id: int,
     body: UpdateExerciseRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
-) -> ExerciseEntrySchema:
+) -> SetRunSchema:
     try:
-        entry = await update_exercise(
+        entry = await update_exercise_run(
             db, exercise_id, session_id, current_user.id,
             body.name, body.sets, body.reps, body.weight_kg,
         )
-        return ExerciseEntrySchema.model_validate(entry)
+        return SetRunSchema(**entry)
     except ValueError:
         raise HTTPException(status_code=404, detail="Exercise not found")
 
@@ -145,7 +134,7 @@ async def remove_exercise(
     db: AsyncSession = Depends(get_db_session),
 ) -> None:
     try:
-        await delete_exercise(db, exercise_id, session_id, current_user.id)
+        await delete_exercise_run(db, exercise_id, session_id, current_user.id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Exercise not found")
 

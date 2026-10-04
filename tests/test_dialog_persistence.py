@@ -7,7 +7,7 @@ from aiogram.fsm.storage.base import StorageKey
 from aiogram.methods import EditMessageText
 from sqlalchemy import func, select
 
-from bot.db.models import ExerciseEntry, FsmRecord, WorkoutSession
+from bot.db.models import FsmRecord, SessionExercise, WorkoutSession, WorkoutSet
 from bot.fsm_storage import DbStorage
 from bot.keyboards.inline import WorkoutAction
 from conftest import texts, tma_auth
@@ -51,12 +51,14 @@ async def test_workout_draft_survives_restarts_and_is_saved_on_finish(harness, s
 
     async with session_factory() as s:
         (ws,) = (await s.execute(select(WorkoutSession))).scalars().all()
-        exercises = (await s.execute(select(ExerciseEntry).order_by(ExerciseEntry.order))).scalars().all()
+        sets = (await s.execute(select(WorkoutSet).order_by(WorkoutSet.id))).scalars().all()
+        listed = (await s.execute(select(SessionExercise).order_by(SessionExercise.order))).scalars().all()
     assert ws.notes == "Ноги"
     assert ws.finished_at is not None and ws.started_at <= ws.finished_at
-    assert [(e.name, e.sets, e.reps, e.weight_kg, e.order) for e in exercises] == [
-        ("Присед", 3, 10, 80.0, 0),
-        ("Жим", 4, 8, 60.0, 1),
+    assert [(se.exercise, se.order) for se in listed] == [("Присед", 1), ("Жим", 2)]
+    assert [(x.exercise, x.set_no, x.reps, x.weight_kg) for x in sets] == [
+        ("Присед", 1, 10, 80.0), ("Присед", 2, 10, 80.0), ("Присед", 3, 10, 80.0),
+        ("Жим", 1, 8, 60.0), ("Жим", 2, 8, 60.0), ("Жим", 3, 8, 60.0), ("Жим", 4, 8, 60.0),
     ]
     assert await harness.state(user) is None
     assert await _count(session_factory, FsmRecord) == 0
@@ -73,7 +75,8 @@ async def test_cancelled_workout_leaves_nothing_in_db(harness, session_factory):
 
     assert reply == "Отменено."
     assert await _count(session_factory, WorkoutSession) == 0
-    assert await _count(session_factory, ExerciseEntry) == 0
+    assert await _count(session_factory, WorkoutSet) == 0
+    assert await _count(session_factory, SessionExercise) == 0
     assert await _count(session_factory, FsmRecord) == 0
 
 
@@ -91,7 +94,7 @@ async def test_new_workout_does_not_drop_an_unsaved_one(harness, session_factory
 
     await harness.click(user, FINISH)
     async with session_factory() as s:
-        assert (await s.execute(select(ExerciseEntry.name))).scalars().all() == ["Присед"]
+        assert (await s.execute(select(WorkoutSet.exercise).distinct())).scalars().all() == ["Присед"]
 
 
 async def test_failed_finish_keeps_the_draft_and_saves_nothing(harness, session_factory, monkeypatch):
@@ -193,7 +196,7 @@ async def test_invalid_workout_from_mini_app_is_not_saved_at_all(api, session_fa
 
     assert response.status_code == 422
     assert await _count(session_factory, WorkoutSession) == 0
-    assert await _count(session_factory, ExerciseEntry) == 0
+    assert await _count(session_factory, WorkoutSet) == 0
 
 
 async def test_api_cannot_create_unfinished_sessions(api, session_factory):

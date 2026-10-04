@@ -4,7 +4,7 @@ answer (e.g. workout notes "📊 Статистика", exercise name "/stats").
 import pytest
 from sqlalchemy import select
 
-from bot.db.models import BodyWeightEntry, ExerciseEntry, WorkoutSession
+from bot.db.models import BodyWeightEntry, WorkoutSession, WorkoutSet
 from bot.keyboards.inline import WorkoutAction
 from conftest import texts
 
@@ -49,9 +49,11 @@ async def test_workout_input_ignores_non_answers(harness, session_factory, kind)
 
     async with session_factory() as s:
         sessions = (await s.execute(select(WorkoutSession))).scalars().all()
-        exercises = (await s.execute(select(ExerciseEntry))).scalars().all()
+        sets = (await s.execute(select(WorkoutSet).order_by(WorkoutSet.set_no))).scalars().all()
     assert [ws.notes for ws in sessions] == ["Ноги"]
-    assert [(e.name, e.sets, e.reps, e.weight_kg) for e in exercises] == [("Присед", 3, 10, 80.0)]
+    assert [(x.exercise, x.set_no, x.reps, x.weight_kg) for x in sets] == [
+        ("Присед", 1, 10, 80.0), ("Присед", 2, 10, 80.0), ("Присед", 3, 10, 80.0),
+    ]
 
 
 @pytest.mark.parametrize("kind", INTERRUPTIONS)
@@ -81,7 +83,7 @@ async def test_skip_works_only_for_notes(harness, session_factory):
     (reply,) = texts(await harness.send(user, "/skip"))
     assert GUARD_HINT in reply
     async with session_factory() as s:
-        assert (await s.execute(select(ExerciseEntry))).scalars().all() == []
+        assert (await s.execute(select(WorkoutSet))).scalars().all() == []
 
 
 async def test_cancel_still_interrupts_input(harness):
