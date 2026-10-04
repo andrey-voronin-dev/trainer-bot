@@ -15,6 +15,7 @@ const session: WorkoutSession = {
   started_at: '2026-09-20T10:00:00',
   finished_at: '2026-09-20T11:00:00',
   notes: 'Ноги',
+  kind: 'strength',
   exercises: [
     { exercise: 'Присед', order: 1, effort: 'assisted', note: null },
     { exercise: 'Жим ногами', order: 2, effort: null, note: 'стопы выше' },
@@ -62,6 +63,21 @@ describe('SessionCard shows a workout set by set', () => {
     await waitFor(() => expect(onUpdated).toHaveBeenCalled())
     expect(requests(fetchMock)).toEqual(['PATCH /api/sessions/7', 'PATCH /api/live/sets/71'])
     expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/71')).toEqual([{ weight_kg: 102.5, reps: 5 }])
+  })
+})
+
+describe('SessionCard: boxing and other note workouts', () => {
+  it('shows «🥊 Бокс — <текст>» instead of sets and volume', () => {
+    mockApi({})
+    const boxing: WorkoutSession = {
+      ...session, id: 8, kind: 'boxing', notes: '3 раунда на мешке', finished_at: session.started_at, exercises: [], sets: [],
+    }
+    render(<SessionCard session={boxing} onDeleted={() => {}} onUpdated={() => {}} />)
+
+    expect(screen.getByText('🥊 Бокс — 3 раунда на мешке')).toBeTruthy()
+    expect(screen.queryByText('Объём')).toBeNull()
+    expect(screen.queryByText('Подходов нет')).toBeNull()
+    expect(screen.queryByText(/мин$/)).toBeNull()  // saved at once: no duration to show
   })
 })
 

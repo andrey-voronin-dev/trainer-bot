@@ -18,7 +18,7 @@ from bot.db.queries import ordered_sets
 from bot.timefmt import moscow_date, moscow_days_to_utc, utc_iso
 
 EXPORT_FORMAT = "trena-export"
-EXPORT_VERSION = 1
+EXPORT_VERSION = 2  # v2: sessions[].kind
 DEFAULT_DAYS = 14
 MAX_DAYS = 3650
 
@@ -90,7 +90,7 @@ async def build_export_data(session: AsyncSession, days: int, now: datetime | No
         "sessions": [
             {"id": ws.id, "tg_id": ws.user_id, "date": moscow_date(ws.started_at).isoformat(),
              "started_at": utc_iso(ws.started_at), "finished_at": utc_iso(ws.finished_at),
-             "joint_id": ws.joint_id, "created_by": ws.created_by, "note": ws.notes}
+             "joint_id": ws.joint_id, "created_by": ws.created_by, "note": ws.notes, "kind": ws.kind}
             for ws in sessions
         ],
         "sets": sets,

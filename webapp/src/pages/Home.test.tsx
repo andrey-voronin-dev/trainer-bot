@@ -71,6 +71,13 @@ describe('Home: workout in progress', () => {
     expect(await screen.findByRole('button', { name: 'С нуля' })).toBeTruthy()
   })
 
+  it('«Записать бокс / другое» opens the note form', async () => {
+    mockAthlete()
+    render(<Home />)
+    fireEvent.click(await screen.findByRole('button', { name: /Записать бокс \/ другое/ }))
+    expect(await screen.findByLabelText('Что делали')).toBeTruthy()
+  })
+
   it('offers to continue a running workout with its start time (Moscow) and opens it', async () => {
     mockAthlete({
       '/api/live': {
