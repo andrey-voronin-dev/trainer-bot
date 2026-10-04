@@ -6,7 +6,9 @@ from sqlalchemy import select
 from bot.db.models import BodyWeightEntry
 from conftest import texts
 
-MENU = ["💪 Новая тренировка", "⚖️ Записать вес", "📊 Статистика", "📋 История"]
+MENU = ["Новая тренировка", "Записать вес", "Статистика", "История"]
+# Labels of keyboards sent before the emoji were dropped: still on people's phones.
+OLD_MENU = ["💪 Новая тренировка", "⚖️ Записать вес", "📊 Статистика", "📋 История"]
 GUARD_HINT = "жду ответ на вопрос выше"
 
 
@@ -18,7 +20,7 @@ async def _interrupt(harness, user, kind: str) -> list[str]:
     return texts(await harness.send(user, kind))
 
 
-INTERRUPTIONS = ["photo", "sticker", *MENU, "/stats", "/newworkout"]
+INTERRUPTIONS = ["photo", "sticker", *MENU, *OLD_MENU, "/stats", "/newworkout"]
 
 
 @pytest.mark.parametrize("kind", INTERRUPTIONS)
@@ -48,11 +50,15 @@ async def test_cancel_still_interrupts_input(harness):
     assert await harness.state(user) is None
 
 
-async def test_menu_buttons_work_normally_outside_input(harness):
+@pytest.mark.parametrize("menu", [MENU, OLD_MENU], ids=["new labels", "old labels"])
+async def test_menu_buttons_work_normally_outside_input(harness, menu):
     user = harness.user()
     await harness.send(user, "/start")
+    _, weight, stats, history = menu
 
-    (reply,) = texts(await harness.send(user, "📊 Статистика"))
-    assert reply.startswith("📊 <b>Твоя статистика</b>")
-    (reply,) = texts(await harness.send(user, "⚖️ Записать вес"))
+    (reply,) = texts(await harness.send(user, stats))
+    assert reply.startswith("<b>Твоя статистика</b>")
+    (reply,) = texts(await harness.send(user, history))
+    assert reply == "История тренировок пуста."
+    (reply,) = texts(await harness.send(user, weight))
     assert reply.startswith("Введи свой текущий вес")

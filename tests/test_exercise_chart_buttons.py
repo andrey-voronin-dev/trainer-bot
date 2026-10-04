@@ -22,7 +22,7 @@ def test_keyboard_fits_telegram_limit_for_long_and_colon_names():
     markup = exercise_chart_kb(names)
 
     buttons = [row[0] for row in markup.inline_keyboard]
-    assert [b.text for b in buttons] == [f"📈 {n}" for n in names]
+    assert [b.text for b in buttons] == names  # just the name, no pictograph
     payloads = [b.callback_data for b in buttons]
     assert all(len(p.encode()) <= 64 for p in payloads)
     assert len(set(payloads)) == len(names)
@@ -42,12 +42,12 @@ async def test_each_chart_button_opens_its_own_exercise(harness, session_factory
 
     requests = await harness.click(user, StatsAction(action="exercises").pack())
     markup = next(r.reply_markup for r in requests if isinstance(getattr(r, "reply_markup", None), InlineKeyboardMarkup))
-    buttons = {row[0].text.removeprefix("📈 "): row[0].callback_data for row in markup.inline_keyboard}
+    buttons = {row[0].text: row[0].callback_data for row in markup.inline_keyboard}
     assert set(buttons) == set(names)
 
     for name, data in buttons.items():
         (photo_request,) = [r for r in await harness.click(user, data) if isinstance(getattr(r, "photo", None), BufferedInputFile)]
-        assert photo_request.caption == f"🏋️ Прогресс: {escape(name)}"
+        assert photo_request.caption == f"Прогресс: {escape(name)}"
 
 
 async def test_single_session_chart_message_is_valid_html(harness, session_factory):

@@ -16,9 +16,9 @@ class ExerciseChartAction(CallbackData, prefix="exch"):
 
 def stats_menu_kb() -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
-    builder.button(text="🏋️ История тренировок", callback_data=StatsAction(action="sessions"))
-    builder.button(text="📈 Динамика веса тела", callback_data=StatsAction(action="bodyweight"))
-    builder.button(text="🔍 Рекорды упражнений", callback_data=StatsAction(action="exercises"))
+    builder.button(text="История тренировок", callback_data=StatsAction(action="sessions"))
+    builder.button(text="Динамика веса тела", callback_data=StatsAction(action="bodyweight"))
+    builder.button(text="Рекорды упражнений", callback_data=StatsAction(action="exercises"))
     builder.adjust(1)
     return builder.as_markup()
 
@@ -37,7 +37,7 @@ def exercise_chart_kb(names: list[str]) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     for name in dict.fromkeys(names):
         builder.button(
-            text=f"📈 {name}",
+            text=name,
             callback_data=ExerciseChartAction(key=exercise_key(name)),
         )
     builder.adjust(1)
@@ -48,10 +48,10 @@ def history_pagination_kb(page: int, has_next: bool) -> InlineKeyboardMarkup:
     builder = InlineKeyboardBuilder()
     if page > 0:
         builder.button(
-            text="⬅️ Назад", callback_data=StatsAction(action="sessions", page=page - 1)
+            text="‹ Назад", callback_data=StatsAction(action="sessions", page=page - 1)
         )
     if has_next:
         builder.button(
-            text="Вперёд ➡️", callback_data=StatsAction(action="sessions", page=page + 1)
+            text="Вперёд ›", callback_data=StatsAction(action="sessions", page=page + 1)
         )
     return builder.as_markup()

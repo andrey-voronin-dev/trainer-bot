@@ -1,5 +1,5 @@
 """Boxing and other workouts recorded as a note: saved finished, without sets, one per
-participant with a shared joint_id; they show in the history as «🥊 Бокс — текст» and
+participant with a shared joint_id; they show in the history as «Бокс — текст» and
 never count towards volume or records."""
 from datetime import datetime, timedelta
 from html import escape
@@ -126,7 +126,7 @@ async def test_history_shows_the_note(api, people, harness, session_factory):
     (history,) = texts(await harness.send(harness.user(ANNA, "Анна"), "/history"))
 
     assert_telegram_html(history)
-    assert f"— 🥊 Бокс — {escape(EVIL)}" in history
-    assert "— 📝 Другое — йога" in history
+    assert f"— Бокс — {escape(EVIL)}" in history
+    assert "— Другое — йога" in history
     listed = (await api.get("/api/sessions", headers=AS_ANNA)).json()["sessions"]
     assert sorted(s["kind"] for s in listed) == ["boxing", "other"]

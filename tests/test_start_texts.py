@@ -27,6 +27,8 @@ async def test_first_start_explains_the_bot(harness):
 
     assert reply.text == f"Привет, Аня!\n\n{ABOUT}"
     assert isinstance(reply.reply_markup, ReplyKeyboardMarkup)
+    labels = [b.text for row in reply.reply_markup.keyboard for b in row]
+    assert labels == ["Новая тренировка", "Записать вес", "Статистика", "История"]  # the new keyboard
 
 
 async def test_first_start_of_the_trainer_mentions_trainer_tools(harness):

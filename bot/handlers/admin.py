@@ -32,7 +32,7 @@ async def cmd_admin_stats(message: Message, session: AsyncSession) -> None:
     ) or "  Нет данных"
 
     text = (
-        "🛠 <b>Админ-статистика (за всё время)</b>\n\n"
+        "<b>Админ-статистика (за всё время)</b>\n\n"
         f"Пользователей: <b>{stats['users']}</b>\n"
         f"Тренировок: <b>{stats['sessions']}</b> "
         f"(завершённых: <b>{stats['sessions_finished']}</b>)\n"

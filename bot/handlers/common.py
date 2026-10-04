@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
 from bot.db import queries
 from bot.db.models import User
-from bot.keyboards.reply import MENU_BUTTONS, main_menu_kb
+from bot.keyboards.reply import is_menu_button, main_menu_kb
 from bot.states.fsm import BodyWeightFSM
 
 router = Router()
@@ -68,7 +68,7 @@ _TEXT_INPUT_STATES = StateFilter(BodyWeightFSM.waiting_for_weight)
 def _interrupts_input(message: Message) -> bool:
     text = message.text
     # /cancel is handled above, so any command here is an interruption.
-    return text is None or text in MENU_BUTTONS or text.startswith("/")
+    return text is None or is_menu_button(text) or text.startswith("/")
 
 
 @router.message(_TEXT_INPUT_STATES, _interrupts_input)
