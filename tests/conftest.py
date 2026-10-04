@@ -20,6 +20,7 @@ os.environ.update(
     ADMIN_IDS="900",
     TRAINER_ID="901",
     DEV_MODE="false",
+    WEBAPP_URL="",
     WORKING_HOURS_START="0",
     WORKING_HOURS_END="24",
 )
@@ -172,18 +173,9 @@ async def save_workout(
     notes: str | None = None,
     started_at: datetime | None = None,
 ) -> None:
-    """A finished workout; exercises are (name, weight_kg) with 3×10."""
-    from datetime import timedelta
-
-    from bot.db import queries
-
-    started_at = started_at or datetime(2026, 1, 1, 10)
-    async with session_factory() as s:
-        await queries.create_finished_session(
-            s, user_id, notes, started_at, started_at + timedelta(hours=1),
-            [{"name": name, "sets": 3, "reps": 10, "weight_kg": weight} for name, weight in exercises],
-        )
-        await s.commit()
+    """A finished workout; each exercise (name, weight_kg) gets three sets of 10."""
+    sets = [{"exercise": name, "weight_kg": weight, "reps": 10} for name, weight in exercises for _ in range(3)]
+    await add_session(session_factory, user_id, sets, started_at=started_at, notes=notes)
 
 
 async def add_session(
@@ -200,8 +192,9 @@ async def add_session(
     {exercise: {"effort": ..., "note": ...}}. Returns the session id."""
     from datetime import timedelta
 
+    import uuid
+
     from bot.db.models import SessionExercise, WorkoutSession, WorkoutSet
-    from bot.db.queries import new_client_uid
 
     started_at = started_at or datetime(2026, 1, 1, 10)
     ws = WorkoutSession(
@@ -218,7 +211,7 @@ async def add_session(
         ws.sets.append(WorkoutSet(
             exercise=spec["exercise"], set_no=numbers[spec["exercise"]], weight_kg=spec["weight_kg"],
             reps=spec["reps"], per_side=spec.get("per_side", False), side=spec.get("side"),
-            warmup=spec.get("warmup", False), rpe=spec.get("rpe"), client_uid=new_client_uid(),
+            warmup=spec.get("warmup", False), rpe=spec.get("rpe"), client_uid=str(uuid.uuid4()),
             created_at=started_at, updated_at=started_at,
         ))
     async with session_factory() as s:

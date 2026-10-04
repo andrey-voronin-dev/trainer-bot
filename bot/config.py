@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     trainer_id: int = 0
     working_hours_start: int = 8
     working_hours_end: int = 24  # last slot at 23:00; set to 21 for midnight Moscow (UTC+3)
+    webapp_url: str = ""  # HTTPS address of the Mini App; the chat's "new workout" button opens it
 
     @property
     def admin_id_set(self) -> set[int]:

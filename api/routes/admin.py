@@ -1,6 +1,6 @@
 import datetime as dt
 import logging
-from datetime import date as dtdate, datetime, timedelta
+from datetime import date as dtdate, datetime
 
 from aiogram import Bot
 from aiogram.types import BufferedInputFile
@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from api.auth import get_current_user
 from api.deps import get_bot, get_db_session
 from api.schemas import (
-    AddExerciseRequest,
     ExportRequest,
     ExportResponse,
     AdminBookingSlot,
@@ -19,7 +18,6 @@ from api.schemas import (
     BodyWeightEntrySchema,
     BookingSchema,
     ClientProfileResponse,
-    SetRunSchema,
     ExercisePRSchema,
     ExerciseProgressPoint,
     ExerciseProgressResponse,
@@ -27,7 +25,6 @@ from api.schemas import (
     PeriodStats,
     PeriodTopExercise,
     SessionsListResponse,
-    UpdateExerciseRequest,
     UpdateSessionRequest,
     WeekDayStats,
     WeekStatsResponse,
@@ -37,12 +34,10 @@ from api.schemas import (
 from bot.config import settings
 from bot.db.models import User
 from bot.db.queries import (
-    add_exercise_run,
     cancel_booking_admin,
     count_recent_sessions,
     create_booking,
     delete_bodyweight_entry,
-    delete_exercise_run,
     delete_session,
     get_all_users,
     get_booked_slots_with_users,
@@ -56,7 +51,6 @@ from bot.db.queries import (
     get_user_profile_summary,
     get_week_stats,
     load_session,
-    update_exercise_run,
 )
 from bot.export import build_export, export_caption
 from bot.timefmt import format_slot_msk
@@ -299,8 +293,6 @@ async def admin_patch_session(
         ws.started_at = body.started_at.replace(tzinfo=None)
     if body.finished_at is not None:
         ws.finished_at = body.finished_at.replace(tzinfo=None)
-    elif body.duration_min is not None:
-        ws.started_at = datetime.utcnow() - timedelta(minutes=body.duration_min)
     return session_schema(ws)
 
 
@@ -315,56 +307,6 @@ async def admin_delete_session(
         await delete_session(db, session_id, client_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Session not found")
-
-
-@router.post("/admin/clients/{client_id}/sessions/{session_id}/exercises", response_model=SetRunSchema)
-async def admin_add_exercise(
-    client_id: int,
-    session_id: int,
-    body: AddExerciseRequest,
-    admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db_session),
-) -> SetRunSchema:
-    try:
-        entry = await add_exercise_run(
-            db, session_id, client_id, body.name, body.sets, body.reps, body.weight_kg,
-        )
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Session not found")
-    return SetRunSchema(**entry)
-
-
-@router.put("/admin/clients/{client_id}/sessions/{session_id}/exercises/{exercise_id}", response_model=SetRunSchema)
-async def admin_update_exercise(
-    client_id: int,
-    session_id: int,
-    exercise_id: int,
-    body: UpdateExerciseRequest,
-    admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db_session),
-) -> SetRunSchema:
-    try:
-        entry = await update_exercise_run(
-            db, exercise_id, session_id, client_id,
-            body.name, body.sets, body.reps, body.weight_kg,
-        )
-        return SetRunSchema(**entry)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Exercise not found")
-
-
-@router.delete("/admin/clients/{client_id}/sessions/{session_id}/exercises/{exercise_id}", status_code=204)
-async def admin_delete_exercise(
-    client_id: int,
-    session_id: int,
-    exercise_id: int,
-    admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db_session),
-) -> None:
-    try:
-        await delete_exercise_run(db, exercise_id, session_id, client_id)
-    except ValueError:
-        raise HTTPException(status_code=404, detail="Exercise not found")
 
 
 @router.delete("/admin/clients/{client_id}/bodyweight/{entry_id}", status_code=204)

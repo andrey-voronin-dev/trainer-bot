@@ -6,40 +6,45 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bot.config import settings
 from bot.db import queries
+from bot.db.models import User
 from bot.keyboards.reply import MENU_BUTTONS, main_menu_kb
-from bot.states.fsm import BodyWeightFSM, WorkoutFSM
+from bot.states.fsm import BodyWeightFSM
 
 router = Router()
+
+
+# What the bot is for: the first /start and /help. Plain text, no user input inside.
+ABOUT = (
+    "Здесь всё по тренировкам:\n"
+    "— записывать подходы прямо по ходу тренировки\n"
+    "— отмечать вес\n"
+    "— записываться на занятие к Андрею, бот напомнит за день и за час\n\n"
+    "Начать — кнопка «Тренировки» внизу."
+)
+TRAINER_NOTE = "Для тебя ещё вкладка «Тренер» в приложении и команда /export."
+
+
+def about_text(user_id: int) -> str:
+    if user_id in settings.admin_id_set:
+        return f"{ABOUT}\n\n{TRAINER_NOTE}"
+    return ABOUT
 
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, session: AsyncSession) -> None:
     user = message.from_user
+    known = await session.get(User, user.id) is not None  # e.g. opened the Mini App before
     await queries.get_or_create_user(session, user.id, user.username, user.first_name)
-    await message.answer(
-        f"Привет, {escape(user.first_name)}! 💪\n"
-        "Я помогу тебе отслеживать тренировки.\n\n"
-        "Используй меню ниже или команды:\n"
-        "/newworkout — новая тренировка\n"
-        "/bodyweight — записать вес тела\n"
-        "/stats — статистика\n"
-        "/history — история тренировок\n"
-        "/cancel — отменить текущее действие",
-        reply_markup=main_menu_kb(),
-    )
+    name = escape(user.first_name)
+    text = f"С возвращением, {name}!" if known else f"Привет, {name}!\n\n{about_text(user.id)}"
+    await message.answer(text, reply_markup=main_menu_kb())
 
 
 @router.message(Command("help"))
 async def cmd_help(message: Message) -> None:
-    await message.answer(
-        "Команды:\n"
-        "/newworkout — начать новую тренировку\n"
-        "/bodyweight — записать вес тела\n"
-        "/stats — показать статистику\n"
-        "/history — история тренировок\n"
-        "/cancel — отменить текущее действие"
-    )
+    await message.answer(about_text(message.from_user.id))
 
 
 @router.message(Command("cancel"))
@@ -53,31 +58,17 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
 
 
 # --- Guard for step-by-step text input ----------------------------------
-# While the bot waits for a typed answer, a sticker/photo (no text), a menu button
-# or another command must not be saved as the answer. This router runs before the
-# workout/bodyweight routers, so the guard intercepts such messages first.
+# While the bot waits for a typed answer (body weight), a sticker/photo (no text),
+# a menu button or another command must not be saved as the answer. This router runs
+# before the bodyweight router, so the guard intercepts such messages first.
 
-_TEXT_INPUT_STATES = StateFilter(
-    WorkoutFSM.waiting_for_session_notes,
-    WorkoutFSM.waiting_for_exercise_name,
-    WorkoutFSM.waiting_for_sets,
-    WorkoutFSM.waiting_for_reps,
-    WorkoutFSM.waiting_for_weight,
-    BodyWeightFSM.waiting_for_weight,
-)
+_TEXT_INPUT_STATES = StateFilter(BodyWeightFSM.waiting_for_weight)
 
 
-def _interrupts_input(message: Message, raw_state: str | None) -> bool:
+def _interrupts_input(message: Message) -> bool:
     text = message.text
-    if text is None:
-        return True
-    if text in MENU_BUTTONS:
-        return True
-    if text.startswith("/"):
-        command = text.split(maxsplit=1)[0].split("@", 1)[0]
-        # /skip is a valid answer only to the notes question; /cancel is handled above.
-        return not (command == "/skip" and raw_state == WorkoutFSM.waiting_for_session_notes.state)
-    return False
+    # /cancel is handled above, so any command here is an interruption.
+    return text is None or text in MENU_BUTTONS or text.startswith("/")
 
 
 @router.message(_TEXT_INPUT_STATES, _interrupts_input)

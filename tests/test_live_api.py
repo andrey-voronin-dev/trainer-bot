@@ -230,7 +230,8 @@ async def test_finish_closes_the_workout_and_drops_empty_sessions(api, people, s
     assert await _count(session_factory, WorkoutSession, WorkoutSession.finished_at.is_(None)) == 0
     # the finished workout shows up in the client's history
     history = (await api.get("/api/sessions", headers=AS_ANNA)).json()["sessions"]
-    assert [(e["name"], e["sets"], e["weight_kg"]) for e in history[0]["exercises"]] == [("Присед", 1, 50.0)]
+    assert [(s["exercise"], s["weight_kg"], s["reps"]) for s in history[0]["sets"]] == [("Присед", 50.0, 10)]
+    assert [e["exercise"] for e in history[0]["exercises"]] == ["Присед"]
     assert (await api.post("/api/live/finish", headers=TRAINER)).status_code == 404
 
 

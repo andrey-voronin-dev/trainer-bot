@@ -4,18 +4,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class SetRunSchema(BaseModel):
-    """A run of identical consecutive sets shown as "sets × reps × weight" (the current
-    Mini App's view of a workout); id is the run's first set."""
-
-    id: int
-    name: str
-    sets: int
-    reps: int
-    weight_kg: float
-    order: int
-
-
 class WorkoutSetSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,24 +19,32 @@ class WorkoutSetSchema(BaseModel):
     client_uid: str
 
 
+class SessionExerciseSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    exercise: str
+    order: int
+    effort: str | None  # easy | fail_first | assisted
+    note: str | None
+
+
 class WorkoutSessionSchema(BaseModel):
     id: int
     user_id: int
     started_at: datetime
     finished_at: datetime | None
     notes: str | None
-    # "sets × reps × weight" entries derived from the sets, for the current Mini App
-    exercises: list[SetRunSchema] = []
+    exercises: list[SessionExerciseSchema] = []  # the session's exercise list, in order
     sets: list[WorkoutSetSchema] = []  # in workout order
 
 
 def session_schema(ws) -> WorkoutSessionSchema:
     """A WorkoutSession loaded with sets and exercise_list (see queries.load_session)."""
-    from bot.db.queries import ordered_sets, run_entries
+    from bot.db.queries import ordered_sets
 
     return WorkoutSessionSchema(
         id=ws.id, user_id=ws.user_id, started_at=ws.started_at, finished_at=ws.finished_at, notes=ws.notes,
-        exercises=[SetRunSchema(**entry) for entry in run_entries(ws)],
+        exercises=[SessionExerciseSchema.model_validate(se) for se in sorted(ws.exercise_list, key=lambda e: (e.order, e.id))],
         sets=[WorkoutSetSchema.model_validate(s) for s in ordered_sets(ws)],
     )
 
@@ -64,40 +60,10 @@ class BodyWeightEntrySchema(BaseModel):
 
 # --- Request bodies ---
 
-class NewSessionExercise(BaseModel):
-    name: str = Field(min_length=1, max_length=128)
-    sets: int = Field(ge=1, le=100)
-    reps: int = Field(ge=1, le=1000)
-    weight_kg: float = Field(ge=0, le=1000)
-
-
-class CreateSessionRequest(BaseModel):
-    """A whole finished workout; it is saved in one transaction."""
-    notes: str | None = Field(default=None, max_length=512)
-    duration_min: int | None = Field(default=None, ge=1, le=1440)
-    exercises: list[NewSessionExercise] = Field(default=[], max_length=100)
-
-
-class AddExerciseRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=128)
-    sets: int = Field(ge=1, le=100)
-    reps: int = Field(ge=1, le=1000)
-    weight_kg: float = Field(ge=0, le=1000)
-    order: int = 0
-
-
 class UpdateSessionRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=512)
-    duration_min: int | None = Field(default=None, ge=1, le=1440)
     started_at: datetime | None = Field(default=None)
     finished_at: datetime | None = Field(default=None)
-
-
-class UpdateExerciseRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=128)
-    sets: int = Field(ge=1, le=100)
-    reps: int = Field(ge=1, le=1000)
-    weight_kg: float = Field(ge=0, le=1000)
 
 
 class LogBodyweightRequest(BaseModel):

@@ -1,6 +1,5 @@
 import datetime as dt
 import json
-import uuid
 from datetime import datetime
 
 from sqlalchemy import and_, case, delete, func, select
@@ -11,7 +10,6 @@ from sqlalchemy.orm import selectinload
 from bot.db.models import (
     Booking,
     BodyWeightEntry,
-    SessionExercise,
     TemplateExercise,
     User,
     WorkoutSession,
@@ -61,59 +59,6 @@ async def get_or_create_user(
         user.username = username
         user.first_name = first_name
     return user
-
-
-async def create_finished_session(
-    session: AsyncSession,
-    user_id: int,
-    notes: str | None,
-    started_at: datetime,
-    finished_at: datetime,
-    exercises: list[dict],
-) -> WorkoutSession:
-    """Save a whole workout at once. Nothing is written until the workout is finished,
-    so an abandoned or failed save leaves no unfinished session in the database.
-    exercises: dicts with name, sets (count), reps, weight_kg -> one row per set."""
-    ws = WorkoutSession(
-        user_id=user_id, notes=notes, started_at=started_at, finished_at=finished_at,
-        created_by=user_id, sets=[], exercise_list=[],
-    )
-    for ex in exercises:
-        _append_sets(ws, ex["name"], ex["sets"], ex["reps"], ex["weight_kg"])
-    session.add(ws)
-    await session.flush()
-    return ws
-
-
-def new_client_uid() -> str:
-    return str(uuid.uuid4())
-
-
-def _ensure_exercise(ws: WorkoutSession, name: str) -> SessionExercise:
-    """The session's SessionExercise for `name`, appended to the end if missing."""
-    for se in ws.exercise_list:
-        if se.exercise == name:
-            return se
-    se = SessionExercise(exercise=name, order=max((e.order for e in ws.exercise_list), default=0) + 1)
-    ws.exercise_list.append(se)
-    return se
-
-
-def _append_sets(
-    ws: WorkoutSession, name: str, count: int, reps: int, weight_kg: float,
-    per_side: bool = False, side: str | None = None, warmup: bool = False,
-) -> list[WorkoutSet]:
-    _ensure_exercise(ws, name)
-    last_no = max((s.set_no for s in ws.sets if s.exercise == name), default=0)
-    new_sets = [
-        WorkoutSet(
-            exercise=name, set_no=last_no + i, weight_kg=weight_kg, per_side=per_side, reps=reps,
-            side=side, warmup=warmup, client_uid=new_client_uid(),
-        )
-        for i in range(1, count + 1)
-    ]
-    ws.sets.extend(new_sets)
-    return new_sets
 
 
 async def log_bodyweight(
@@ -616,115 +561,6 @@ def ordered_sets(ws: WorkoutSession) -> list[WorkoutSet]:
     Equal places keep the order exercises were added in."""
     place = {se.exercise: (se.order, se.id or 0) for se in ws.exercise_list}
     return sorted(ws.sets, key=lambda s: (place.get(s.exercise, (1 << 30, 0)), s.exercise, s.set_no, s.id or 0))
-
-
-# --- Compatibility with the "sets × reps × weight" API --------------------
-# Until the per-set screen replaces it, the Mini App shows and edits a workout as
-# entries "name: sets × reps @ weight". Such an entry is a run of consecutive sets of
-# one exercise with identical values; its id is the id of the run's first set, which
-# stays stable while the entry is edited. Every write goes to workout_sets.
-
-def _run_values(s: WorkoutSet) -> tuple:
-    return (s.exercise, s.weight_kg, s.per_side, s.reps, s.side, s.warmup)
-
-
-def set_runs(ws: WorkoutSession) -> list[list[WorkoutSet]]:
-    runs: list[list[WorkoutSet]] = []
-    for s in ordered_sets(ws):
-        if runs and _run_values(runs[-1][-1]) == _run_values(s):
-            runs[-1].append(s)
-        else:
-            runs.append([s])
-    return runs
-
-
-def run_entries(ws: WorkoutSession) -> list[dict]:
-    """The session as "sets × reps × weight" entries: {id, name, sets, reps, weight_kg, order}."""
-    return [
-        {"id": run[0].id, "name": run[0].exercise, "sets": len(run), "reps": run[0].reps,
-         "weight_kg": run[0].weight_kg, "order": i}
-        for i, run in enumerate(set_runs(ws))
-    ]
-
-
-async def _owned_session(session: AsyncSession, session_id: int, user_id: int) -> WorkoutSession:
-    ws = await load_session(session, session_id)
-    if ws is None or ws.user_id != user_id:
-        raise ValueError("not_found")
-    return ws
-
-
-def _renumber(sets: list[WorkoutSet]) -> None:
-    for no, s in enumerate(sets, start=1):
-        s.set_no = no
-
-
-def _drop_exercise_if_empty(ws: WorkoutSession, name: str) -> None:
-    if not any(s.exercise == name for s in ws.sets):
-        ws.exercise_list[:] = [se for se in ws.exercise_list if se.exercise != name]
-
-
-async def add_exercise_run(
-    session: AsyncSession, session_id: int, user_id: int,
-    name: str, sets: int, reps: int, weight_kg: float,
-) -> dict:
-    ws = await _owned_session(session, session_id, user_id)
-    added = _append_sets(ws, name, sets, reps, weight_kg)
-    await session.flush()
-    order = len(set_runs(ws)) - 1
-    return {"id": added[0].id, "name": name, "sets": sets, "reps": reps, "weight_kg": weight_kg, "order": order}
-
-
-async def update_exercise_run(
-    session: AsyncSession, run_id: int, session_id: int, user_id: int,
-    name: str, sets: int, reps: int, weight_kg: float,
-) -> dict:
-    ws = await _owned_session(session, session_id, user_id)
-    runs = set_runs(ws)
-    index = next((i for i, run in enumerate(runs) if run[0].id == run_id), None)
-    if index is None:
-        raise ValueError("not_found")
-    run = runs[index]
-    old_name = run[0].exercise
-    old_sequence = [s for s in ordered_sets(ws) if s.exercise == old_name]
-    start = old_sequence.index(run[0])
-    before, after = old_sequence[:start], old_sequence[start + len(run):]
-
-    kept, dropped = run[:sets], run[sets:]
-    for s in kept:
-        s.exercise, s.reps, s.weight_kg = name, reps, weight_kg
-    for s in dropped:
-        ws.sets.remove(s)
-    template = run[0]
-    added = [
-        WorkoutSet(exercise=name, set_no=0, weight_kg=weight_kg, per_side=template.per_side, reps=reps,
-                   side=template.side, warmup=template.warmup, client_uid=new_client_uid())
-        for _ in range(sets - len(kept))
-    ]
-    ws.sets.extend(added)
-
-    if name == old_name:
-        _renumber(before + kept + added + after)
-    else:
-        _renumber(before + after)
-        _ensure_exercise(ws, name)
-        others = [s for s in ordered_sets(ws) if s.exercise == name and s not in kept and s not in added]
-        _renumber(others + kept + added)
-        _drop_exercise_if_empty(ws, old_name)
-    await session.flush()
-    return {"id": run[0].id, "name": name, "sets": sets, "reps": reps, "weight_kg": weight_kg, "order": index}
-
-
-async def delete_exercise_run(session: AsyncSession, run_id: int, session_id: int, user_id: int) -> None:
-    ws = await _owned_session(session, session_id, user_id)
-    run = next((r for r in set_runs(ws) if r[0].id == run_id), None)
-    if run is None:
-        raise ValueError("not_found")
-    name = run[0].exercise
-    for s in run:
-        ws.sets.remove(s)
-    _renumber([s for s in ordered_sets(ws) if s.exercise == name])
-    _drop_exercise_if_empty(ws, name)
 
 
 async def delete_session(session: AsyncSession, session_id: int, user_id: int) -> None:

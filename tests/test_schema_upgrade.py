@@ -116,8 +116,6 @@ async def test_app_works_on_an_upgraded_old_database(old_db):
     user = harness.user(user_id=1, first_name="Старый", username="old_user")
     (history,) = texts(await harness.send(user, "/history"))
     assert '1. 01.04.2026 — "Ноги" (0 упр.)' in history
-    await harness.send(user, "/newworkout")
-    assert await harness.state(user) == "WorkoutFSM:waiting_for_session_notes"
 
 
 async def test_columns_sqlite_cannot_add_are_reported_before_any_change():

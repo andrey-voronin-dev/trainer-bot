@@ -4,15 +4,19 @@ import ExerciseForm from '../components/ExerciseForm'
 import type {
   AdminBookingSlot, AdminUser,
   AvailabilityResponse, Booking,
-  BodyWeightEntry, ExerciseEntry, ExercisePR,
+  BodyWeightEntry, ExercisePR, LiveWorkout as Live,
   SessionsListResponse, TemplateExercise, User, WeekStats, WorkoutSession, WorkoutTemplate,
 } from '../api/types'
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
+import LiveStart from '../components/live/LiveStart'
+import LiveWorkout from '../components/live/LiveWorkout'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
+import { sessionVolume } from '../lib/sets'
 import { confirmAction, tg } from '../lib/telegram'
+import { mskTime } from '../lib/time'
 
 const INITIAL_LIMIT = 5
 const LIMIT = 5
@@ -20,10 +24,6 @@ const LIMIT = 5
 // Backend datetimes are UTC without 'Z'; appending 'Z' forces correct parsing.
 function utc(s: string) { return new Date(s.endsWith('Z') || s.includes('+') ? s : s + 'Z') }
 
-
-function sessionVolume(session?: WorkoutSession | null) {
-  return session?.exercises.reduce((sum, e) => sum + e.sets * e.reps * e.weight_kg, 0) ?? 0
-}
 
 // ── Schedule helpers ────────────────────────────────────────────────────
 function toDateStr(d: Date): string {
@@ -84,8 +84,6 @@ export default function Home() {
   const [showAllExercises, setShowAllExercises] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [manualDurationMin, setManualDurationMin] = useState('')
-  const [finishing, setFinishing] = useState(false)
   const [activeSection, setActiveSection] = useState('train')
 
   // Schedule state
@@ -97,11 +95,10 @@ export default function Home() {
   const [cancellingId, setCancellingId] = useState<number | null>(null)
   const [scheduleError, setScheduleError] = useState<string | null>(null)
 
-  // Inline workout panel state
-  const [workoutPanel, setWorkoutPanel] = useState<null | 'exercises'>(null)
-  const [newNotes, setNewNotes] = useState('')
-  const [newExercises, setNewExercises] = useState<ExerciseEntry[]>([])
-  const [newError, setNewError] = useState('')
+  // Workout in progress: kept on the server, this is only what the screen shows
+  const [live, setLive] = useState<Live | null>(null)
+  const [liveView, setLiveView] = useState<null | 'start' | 'live'>(null)
+  const [presetTemplate, setPresetTemplate] = useState<WorkoutTemplate | null>(null)
 
   // Admin state
   const [adminDate, setAdminDate] = useState<Date>(scheduleDays[0])
@@ -178,6 +175,7 @@ export default function Home() {
       setLoading(false)
     }
     loadDashboard()
+    loadLive()
     loadMyBookings()
     loadTemplates()
   }, [])
@@ -214,13 +212,13 @@ export default function Home() {
     sessions.filter(s => s.finished_at).reduce((sum, s) => sum + sessionVolume(s), 0)
   )
 
-  async function refreshFirstPage() {
+  async function refreshFirstPage(week = weekOffset) {
     const data = await api.get<SessionsListResponse>(`/api/sessions?limit=${INITIAL_LIMIT}&offset=0`)
     setSessions(data.sessions)
     setHasMore(data.has_more)
     setOffset(INITIAL_LIMIT)
     setVisibleCount(1)
-    loadWeekStats(weekOffset)
+    loadWeekStats(week)
   }
 
   async function loadMore() {
@@ -318,21 +316,38 @@ export default function Home() {
     setTemplates(prev => prev.filter(t => t.id !== template.id))
   }
 
-  function startFromTemplate(template: WorkoutTemplate) {
-    setNewNotes(template.name)
-    setNewExercises(template.exercises.map((ex, i) => ({
-      id: -(i + 1),
-      session_id: 0,
-      name: ex.name,
-      sets: ex.sets,
-      reps: ex.reps,
-      weight_kg: ex.weight_kg,
-      order: ex.order,
-    })))
-    setNewError('')
-    setManualDurationMin('')
-    setWorkoutPanel('exercises')
+  // ── Workout in progress ──────────────────────────────────────────────
+  async function loadLive() {
+    try {
+      setLive(await api.get<Live | null>('/api/live'))
+    } catch { /* the start button still works; the server answers 409 if one is running */ }
+  }
+
+  /** Opens what the server has right now: the screen never continues from a stale copy
+   *  (sets recorded a moment ago, or a workout started on another device). */
+  async function openWorkout(template: WorkoutTemplate | null = null) {
     tg?.HapticFeedback?.impactOccurred('medium')
+    const current = await api.get<Live | null>('/api/live').catch(() => live)
+    setLive(current)
+    if (current) { setLiveView('live'); return }
+    setPresetTemplate(template)
+    setLiveView('start')
+  }
+
+  function closeWorkout() {
+    setLiveView(null)
+    loadLive()
+  }
+
+  async function workoutFinished() {
+    setLive(null)
+    setLiveView(null)
+    setWeekOffset(0)
+    setSelectedBarDay(null)
+    await Promise.allSettled([
+      refreshFirstPage(0),
+      api.get<ExercisePR[]>('/api/stats/prs').then(setPrs),
+    ])
   }
 
   async function loadMonthlyBookings() {
@@ -486,58 +501,6 @@ export default function Home() {
       .sort((a, b) => utc(a.slot_time).getTime() - utc(b.slot_time).getTime())[0] ?? null
   }, [myBookings])
 
-  // ── Inline workout panel ─────────────────────────────────────────────
-  function openNewWorkout() {
-    setNewNotes('')
-    setNewExercises([])
-    setNewError('')
-    setManualDurationMin('')
-    setWorkoutPanel('exercises')
-  }
-
-  function closeWorkoutPanel() {
-    setWorkoutPanel(null)
-  }
-
-  async function addExerciseToNew(data: { name: string; sets: number; reps: number; weight_kg: number }) {
-    setNewExercises(prev => [...prev, {
-      id: -(prev.length + 1),
-      session_id: 0,
-      name: data.name,
-      sets: data.sets,
-      reps: data.reps,
-      weight_kg: data.weight_kg,
-      order: prev.length,
-    }])
-  }
-
-  async function finishNewWorkout() {
-    setFinishing(true)
-    setNewError('')
-    try {
-      // One request: the server saves the whole workout in a single transaction,
-      // so a failed save leaves nothing half-written.
-      const dur = parseInt(manualDurationMin, 10)
-      await api.post<WorkoutSession>('/api/sessions', {
-        notes: newNotes || null,
-        duration_min: !isNaN(dur) && dur > 0 ? dur : null,
-        exercises: newExercises.map(({ name, sets, reps, weight_kg }) => ({ name, sets, reps, weight_kg })),
-      })
-      tg?.HapticFeedback?.notificationOccurred('success')
-      await refreshFirstPage()
-      setWeekOffset(0)
-      await loadWeekStats(0)
-      setWorkoutPanel(null)
-      setNewExercises([])
-      setNewNotes('')
-      setManualDurationMin('')
-    } catch (e) {
-      setNewError(e instanceof Error ? e.message : 'Error')
-    } finally {
-      setFinishing(false)
-    }
-  }
-
   // ── Derived chart data ───────────────────────────────────────────────
   if (loading) return (
     <div className="screen-state"><p className="hint">Загрузка...</p></div>
@@ -569,69 +532,17 @@ export default function Home() {
 
   return (
     <div className="page command-page">
-      {workoutPanel && (
-        <div className="workout-panel">
-          <div className="workout-panel__header">
-            <button className="btn btn-ghost btn-sm" style={{ width: 'auto' }} onClick={closeWorkoutPanel}>
-              ← Назад
-            </button>
-            <h2>Новая тренировка</h2>
-          </div>
-
-          <>
-            <div className="form-group">
-              <label className="form-label">Заметка (необязательно)</label>
-              <input
-                className="form-input"
-                value={newNotes}
-                onChange={e => setNewNotes(e.target.value)}
-                placeholder="День ног, грудь…"
-                autoComplete="off"
-              />
-            </div>
-            {newExercises.length > 0 && (
-              <div className="mb-16">
-                {newExercises.map((ex, i) => (
-                  <div key={ex.id} className="card" style={{ padding: '10px 14px' }}>
-                    <div className="flex-between">
-                      <div>
-                        <strong>{ex.name}</strong>
-                        <span className="hint" style={{ marginLeft: 8, fontSize: 13 }}>
-                          {ex.sets}×{ex.reps} @ {ex.weight_kg} кг
-                        </span>
-                      </div>
-                      <button
-                        className="btn btn-ghost btn-sm"
-                        style={{ width: 'auto', padding: '2px 8px' }}
-                        onClick={() => setNewExercises(prev => prev.filter((_, j) => j !== i))}
-                      >✕</button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <ExerciseForm onAdd={addExerciseToNew} />
-            {newError && <p className="form-error">{newError}</p>}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16 }}>
-              <span style={{ fontSize: 14, color: 'var(--hint)', flexShrink: 0 }}>Длительность</span>
-              <input
-                className="form-input"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={1440}
-                placeholder="мин"
-                value={manualDurationMin}
-                onChange={e => setManualDurationMin(e.target.value)}
-                style={{ width: 80, textAlign: 'center' }}
-              />
-              <span className="hint" style={{ fontSize: 14 }}>мин</span>
-              <button className="btn btn-primary" style={{ flex: 1 }} onClick={finishNewWorkout} disabled={finishing}>
-                {finishing ? 'Сохраняю…' : 'Сохранить'}
-              </button>
-            </div>
-          </>
-        </div>
+      {liveView === 'start' && user && (
+        <LiveStart
+          me={{ id: user.id, first_name: user.first_name }}
+          isTrainer={user.is_admin}
+          presetTemplate={presetTemplate}
+          onStarted={started => { setLive(started); setLiveView('live') }}
+          onClose={closeWorkout}
+        />
+      )}
+      {liveView === 'live' && live && user && (
+        <LiveWorkout initial={live} meId={user.id} onClose={closeWorkout} onFinished={workoutFinished} />
       )}
 
       {templatePanel && (
@@ -744,6 +655,13 @@ export default function Home() {
               </div>
             </div>
 
+            <button className={`live-cta${live ? ' live-cta--running' : ''}`} onClick={() => openWorkout()}>
+              <span className="live-cta__icon" aria-hidden="true">{live ? '▶' : '+'}</span>
+              <span className="live-cta__text">
+                {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
+              </span>
+            </button>
+
             <div style={{ position: 'relative', zIndex: 1, marginTop: 8 }}>
               <div className="flex-between" style={{ marginBottom: 6 }}>
                 <div>
@@ -853,7 +771,7 @@ export default function Home() {
                 <div className="idle-stat">
                   <span>Последняя</span>
                   <strong style={{ fontSize: 12, lineHeight: 1.3 }}>
-                    {sessions[0].notes || 'Тренировка'}
+                    {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
                     <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString()} кг</em>
                   </strong>
                 </div>
@@ -888,7 +806,7 @@ export default function Home() {
                       <span className="hint" style={{ marginLeft: 8, fontSize: 12 }}>{t.exercises.length} упр.</span>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                      <button className="btn btn-primary btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={() => startFromTemplate(t)}>Старт</button>
+                      <button className="btn btn-primary btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={() => openWorkout(t)}>Старт</button>
                       <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => openEditTemplate(t)}>✏</button>
                       <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => deleteTemplate(t)}>✕</button>
                     </div>
@@ -896,9 +814,6 @@ export default function Home() {
                 </div>
               ))
             )}
-            <button onClick={openNewWorkout} className="btn btn-primary" style={{ marginTop: 12 }}>
-              + Новая тренировка
-            </button>
           </section>
       )}
 
@@ -1343,7 +1258,7 @@ export default function Home() {
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" />
           </svg>
-          Трен-ки
+          Тренировка
         </button>
         <button className={activeSection === 'stats' ? 'is-active' : ''} onClick={() => setActiveSection('stats')}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
