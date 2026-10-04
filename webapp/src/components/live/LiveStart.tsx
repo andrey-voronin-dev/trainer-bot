@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
-import type { AdminUser, LiveWorkout, SessionsListResponse, WorkoutSession, WorkoutTemplate } from '../../api/types'
+import type { LiveWorkout, SessionsListResponse, WorkoutSession, WorkoutTemplate } from '../../api/types'
 import { mskShortDate } from '../../lib/time'
+import ParticipantChips, { toggleParticipant, useOtherPeople } from './Participants'
 
 interface Props {
   me: { id: number; first_name: string }
@@ -21,12 +22,13 @@ interface PersonSessions {
 }
 
 const LAST_SESSIONS = 5
+const FETCHED = 10  // boxing and other note workouts are skipped: they have no exercises to repeat
 
 /** Start of a workout: 1. who trains (other people only for the trainer), 2. what to
  *  start from — a previous workout, a template, or nothing. */
 export default function LiveStart({ me, isTrainer, presetTemplate = null, onStarted, onClose }: Props) {
   const [step, setStep] = useState<'who' | 'source'>(isTrainer ? 'who' : 'source')
-  const [people, setPeople] = useState<AdminUser[]>([])
+  const people = useOtherPeople(isTrainer, me.id)
   const [chosen, setChosen] = useState<number[]>([me.id])
   const [previous, setPrevious] = useState<PersonSessions[] | null>(null)
   const [templates, setTemplates] = useState<WorkoutTemplate[]>([])
@@ -37,9 +39,7 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
 
   const autoStarted = useRef(false)
   useEffect(() => {
-    if (isTrainer) {
-      api.get<AdminUser[]>('/api/admin/users').then(users => setPeople(users.filter(u => u.id !== me.id))).catch(() => {})
-    } else if (presetTemplate && !autoStarted.current) {
+    if (!isTrainer && presetTemplate && !autoStarted.current) {
       autoStarted.current = true  // effects run twice in development (StrictMode)
       start({ template_id: presetTemplate.id })
     }
@@ -50,20 +50,13 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
     api.get<WorkoutTemplate[]>('/api/templates').then(setTemplates).catch(() => {})
     Promise.all(chosen.map(async id => {
       const url = id === me.id
-        ? `/api/sessions?limit=${LAST_SESSIONS}&offset=0`
-        : `/api/admin/clients/${id}/sessions?limit=${LAST_SESSIONS}&offset=0`
+        ? `/api/sessions?limit=${FETCHED}&offset=0`
+        : `/api/admin/clients/${id}/sessions?limit=${FETCHED}&offset=0`
       const data = await api.get<SessionsListResponse>(url).catch(() => ({ sessions: [], has_more: false }))
-      return { userId: id, name: nameOf(id), sessions: data.sessions }
+      const strength = data.sessions.filter(s => (s.kind ?? 'strength') === 'strength')
+      return { userId: id, name: nameOf(id), sessions: strength.slice(0, LAST_SESSIONS) }
     })).then(setPrevious)
   }, [step])
-
-  function toggle(id: number) {
-    setChosen(prev => {
-      if (!prev.includes(id)) return [...prev, id]
-      const next = prev.filter(x => x !== id)
-      return next.length > 0 ? next : prev  // somebody has to train
-    })
-  }
 
   async function start(source: Source) {
     setBusy(true)
@@ -105,17 +98,7 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
       {step === 'who' && (
         <section className="live-start">
           <h2>Кто тренируется</h2>
-          <div className="live-chips live-chips--people">
-            {[{ id: me.id, first_name: 'Я' }, ...people].map(p => (
-              <button
-                key={p.id}
-                type="button"
-                className={`live-chip-btn live-chip-btn--big${chosen.includes(p.id) ? ' is-on' : ''}`}
-                aria-pressed={chosen.includes(p.id)}
-                onClick={() => toggle(p.id)}
-              >{p.first_name}</button>
-            ))}
-          </div>
+          <ParticipantChips meId={me.id} people={people} chosen={chosen} onToggle={id => setChosen(prev => toggleParticipant(prev, id))} />
           <button type="button" className="btn btn-primary live-big" disabled={busy} onClick={next}>
             {presetTemplate ? `Начать «${presetTemplate.name}»` : 'Дальше'}
           </button>
