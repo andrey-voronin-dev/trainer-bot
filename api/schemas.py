@@ -34,6 +34,7 @@ class WorkoutSessionSchema(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     notes: str | None
+    kind: str = "strength"  # strength | boxing | other (a note workout without sets)
     exercises: list[SessionExerciseSchema] = []  # the session's exercise list, in order
     sets: list[WorkoutSetSchema] = []  # in workout order
 
@@ -44,6 +45,7 @@ def session_schema(ws) -> WorkoutSessionSchema:
 
     return WorkoutSessionSchema(
         id=ws.id, user_id=ws.user_id, started_at=ws.started_at, finished_at=ws.finished_at, notes=ws.notes,
+        kind=ws.kind,
         exercises=[SessionExerciseSchema.model_validate(se) for se in sorted(ws.exercise_list, key=lambda e: (e.order, e.id))],
         sets=[WorkoutSetSchema.model_validate(s) for s in ordered_sets(ws)],
     )
@@ -64,6 +66,12 @@ class UpdateSessionRequest(BaseModel):
     notes: str | None = Field(default=None, max_length=512)
     started_at: datetime | None = Field(default=None)
     finished_at: datetime | None = Field(default=None)
+
+
+class NoteWorkoutRequest(BaseModel):
+    participants: list[int] = []  # Telegram ids; empty = only me
+    kind: Literal["boxing", "other"]
+    notes: str = Field(min_length=1, max_length=512)  # «Что делали»
 
 
 class LogBodyweightRequest(BaseModel):
