@@ -346,8 +346,9 @@ describe('Workout screen: finish', () => {
   })
 })
 
-describe('Joint workout: «Всем участникам» and whose set it is', () => {
+describe('Joint workout: «И <имя> тоже» and whose set it is', () => {
   const TRICEPS = 'Разгибания на блоке'
+  const BORIS: LiveSession = { session_id: 43, user: { id: 7, first_name: 'Борис' }, exercises: [exercise('Жим лёжа')] }
   /** Each person's session after the exercise is added: rows come from their own last time. */
   const addedRoutes = {
     'POST /api/live/sessions/41/exercises': ({ body }: MockRequest) =>
@@ -355,75 +356,109 @@ describe('Joint workout: «Всем участникам» and whose set it is',
     'POST /api/live/sessions/42/exercises': ({ body }: MockRequest) =>
       client([exercise(SQUAT, { last: lastOf(60, 3, 8) }), exercise(body.exercise, { order: 2, last: lastOf(30, 3, 10) })]),
   }
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
 
-  async function pickTriceps(fetchMock: ReturnType<typeof mockApi>, forAll: boolean) {
+  async function openPicker(fetchMock: ReturnType<typeof mockApi>) {
     await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
     fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
-    const toggle = screen.getByRole('checkbox', { name: /Всем участникам/ }) as HTMLInputElement
-    expect(toggle.checked).toBe(true)  // on by default
-    if (!forAll) fireEvent.click(toggle)
+  }
+
+  async function pickTriceps(fetchMock: ReturnType<typeof mockApi>, also: string[] = []) {
+    await openPicker(fetchMock)
+    for (const name of also) fireEvent.click(box(name))
     fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'трицепс' } })
     fireEvent.click(await screen.findByRole('button', { name: new RegExp(TRICEPS) }))
   }
 
-  it('adds the exercise to every participant, each with rows from their own last time', async () => {
+  it('the exercise goes to the current person only by default', async () => {
     const { fetchMock } = setup(workout(me(), client()), addedRoutes)
 
-    await pickTriceps(fetchMock, true)
+    await openPicker(fetchMock)
+    expect(box('И Иван тоже').checked).toBe(false)
+    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'трицепс' } })
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(TRICEPS) }))
 
     await waitFor(() => expect(heading()).toBe(TRICEPS))
     expect(rowTexts()).toEqual(Array(4).fill('25 × 12'))
+    expect(requests(fetchMock)).not.toContain('POST /api/live/sessions/42/exercises')
+    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
+    expect(heading()).toBe(SQUAT)  // Ivan goes on with his own exercise
+  })
+
+  it('«И Иван тоже» adds it to Ivan as well, with rows from his own last time', async () => {
+    const { fetchMock } = setup(workout(me(), client()), addedRoutes)
+
+    await pickTriceps(fetchMock, ['И Иван тоже'])
+
+    await waitFor(() => expect(heading()).toBe(TRICEPS))
     expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: TRICEPS }])
     expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises')).toEqual([{ exercise: TRICEPS }])
 
     fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    expect(heading()).toBe(TRICEPS)  // Ivan moved to it as well
+    expect(heading()).toBe(SQUAT)  // his squat is not finished: he is not pulled out of it
+    fireEvent.click(screen.getByRole('button', { name: `след.: ${TRICEPS} ›` }))
     expect(rowTexts()).toEqual(Array(3).fill('30 × 10'))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))  // weights stay per person
-    fireEvent.click(screen.getByRole('button', { name: 'Я' }))
-    expect(rowTexts()).toEqual(Array(4).fill('25 × 12'))
   })
 
-  it('with the switch off only the current person gets the exercise', async () => {
-    const { fetchMock } = setup(workout(me(), client()), addedRoutes)
+  it('a participant whose exercise is done moves to the added one', async () => {
+    const doneSquat = exercise(SQUAT, {
+      last: lastOf(60, 1, 8),
+      sets: [{ id: 5, set_no: 1, weight_kg: 60, per_side: false, reps: 8, side: null, warmup: false, rpe: null, client_uid: 'done' }],
+    })
+    const { fetchMock } = setup(workout(me(), client([doneSquat])), addedRoutes)
 
-    await pickTriceps(fetchMock, false)
+    await pickTriceps(fetchMock, ['И Иван тоже'])
 
     await waitFor(() => expect(heading()).toBe(TRICEPS))
-    expect(requests(fetchMock)).not.toContain('POST /api/live/sessions/42/exercises')
     fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    expect(heading()).toBe(SQUAT)
+    expect(heading()).toBe(TRICEPS)
+    expect(rowTexts()).toEqual(Array(3).fill('30 × 10'))
   })
 
-  it('no switch when one person trains', async () => {
-    const { fetchMock } = setup(workout(me()))
-    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
+  it('the boxes are off every time the window opens', async () => {
+    const { fetchMock } = setup(workout(me(), client()))
+    await openPicker(fetchMock)
+    fireEvent.click(box('И Иван тоже'))
+    expect(box('И Иван тоже').checked).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
     fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
-    expect(screen.queryByRole('checkbox', { name: /Всем участникам/ })).toBeNull()
+
+    expect(box('И Иван тоже').checked).toBe(false)
   })
 
-  it('shows whose set it is in large letters, in the colour of that person', () => {
+  it('one box per other participant; none when one person trains', async () => {
+    const { fetchMock } = setup(workout(me(), client(), BORIS))
+    await openPicker(fetchMock)
+    expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И Иван тоже', 'И Борис тоже'])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
+    expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И я тоже', 'И Борис тоже'])
+
+    cleanup()
+    const alone = setup(workout(me()))
+    await openPicker(alone.fetchMock)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('no big name above the exercise; the tab and the exercise frame are in the colour of the person', () => {
     setup(workout(me(), client()))
-    const person = () => screen.getByTestId('person')
-    const colour = () => (person().closest('.live') as HTMLElement).style.getPropertyValue('--person')
+    const root = () => document.querySelector('.live') as HTMLElement
+    const colour = () => root().style.getPropertyValue('--person')
     const chipColour = (name: string) => screen.getByRole('button', { name }).style.getPropertyValue('--chip')
 
-    expect(person().textContent).toBe('Я')
-    const mine = colour()
-    expect(mine).toBe(chipColour('Я'))
+    expect(document.querySelector('.live__person')).toBeNull()
+    expect(root().classList.contains('live--person')).toBe(true)  // coloured tab and exercise frame
+    expect(colour()).toBe(chipColour('Я'))
+    expect(chipColour('Иван')).not.toBe(chipColour('Я'))
 
     check(1)  // alternation moves to Ivan
-    expect(person().textContent).toBe('Иван')
     expect(colour()).toBe(chipColour('Иван'))
-    expect(colour()).not.toBe(mine)
-  })
 
-  it('names the client when the trainer logs only them; nothing extra when I train alone', () => {
-    setup(workout(client()))
-    expect(screen.getByTestId('person').textContent).toBe('Иван')
     cleanup()
     setup(workout(me()))
-    expect(screen.queryByTestId('person')).toBeNull()
+    expect(root().classList.contains('live--person')).toBe(false)  // one person: no colours needed
   })
 })

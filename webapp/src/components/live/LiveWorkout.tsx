@@ -55,8 +55,8 @@ interface Undo {
 
 type SheetState = null | { kind: 'row'; rowKey: string } | { kind: 'note' } | { kind: 'picker' } | { kind: 'finish' }
 
-/** Each participant has a colour: their tab, their name above the exercise and the frame of
- *  the active row — so a set does not go to the wrong person between sets. */
+/** In a joint workout each participant has a colour: their tab, the frame of the exercise and
+ *  of the active row, the numbers in the dock — so a set does not go to the wrong person. */
 export const PERSON_COLORS = ['#f59a3d', '#2aa8ff', '#c084fc', '#f472b6', '#2dd4bf']
 const personColor = (i: number) => PERSON_COLORS[i % PERSON_COLORS.length]
 
@@ -125,8 +125,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
   const nextExercise = session.exercises[exIdx + 1]
   const many = live.sessions.length > 1
   const personName = (s: LiveSession) => (s.user.id === meId ? 'Я' : s.user.first_name)
-  // Whose set it is matters when several people train, or when the trainer logs a client.
-  const showPerson = many || session.user.id !== meId
 
   // After ✓ the next row may be below the fold (pairs П/Л make long lists): bring it up.
   useEffect(() => {
@@ -306,18 +304,29 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
     }
   }
 
-  /** Adds the exercise to the current person or, «Всем участникам», to everybody; each gets
-   *  rows from their own last time, and everybody it was added to moves to it. */
-  async function addExercise(name: string, forAll: boolean) {
+  /** Whether the person is between exercises: nothing left to do in their current one. */
+  function betweenExercises(sessionId: number): boolean {
+    const s = liveRef.current.sessions.find(x => x.session_id === sessionId)
+    if (!s || s.exercises.length === 0) return true
+    const current = s.exercises[Math.min(exerciseIdx[sessionId] ?? 0, s.exercises.length - 1)]
+    const p = plansRef.current[planKey(sessionId, current.exercise)]
+    return !p || !activeRow(p)
+  }
+
+  /** Adds the exercise to the current person and to those ticked «И <имя> тоже»; each gets
+   *  rows from their own last time. The current person moves to it; somebody else moves
+   *  only when their current exercise is done, so nobody is pulled out of an exercise. */
+  async function addExercise(name: string, alsoFor: number[]) {
     const cleaned = name.split(/\s+/).filter(Boolean).join(' ')
-    const targets = forAll && many ? liveRef.current.sessions.map(s => s.session_id) : [sid]
+    const targets = [sid, ...alsoFor.filter(id => id !== sid)]
     const moved: Record<number, number> = {}
     try {
       for (const target of targets) {  // one by one: the database takes one writer at a time
+        const moves = target === sid || betweenExercises(target)
         const updated = await api.post<LiveSession>(`/api/live/sessions/${target}/exercises`, { exercise: name })
         applySession(updated)
         const index = updated.exercises.findIndex(e => e.exercise === cleaned)
-        moved[target] = index >= 0 ? index : updated.exercises.length - 1
+        if (moves) moved[target] = index >= 0 ? index : updated.exercises.length - 1
       }
     } finally {
       setExerciseIdx(prev => ({ ...prev, ...moved }))
@@ -360,7 +369,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
 
   return (
     <div
-      className={`live${showPerson ? ' live--person' : ''}`}
+      className={`live${many ? ' live--person' : ''}`}
       style={{ '--person': personColor(personIdx) } as CSSProperties}
     >
       <header className="live__top">
@@ -400,7 +409,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
       {exercise && plan ? (
         <>
           <section className="live__exercise">
-            {showPerson && <div className="live__person" data-testid="person">{personName(session)}</div>}
             <h2>{exercise.exercise}</h2>
             <p className="live__last">
               {exercise.last
@@ -576,11 +584,10 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished }: Prop
       {sheet?.kind === 'picker' && (
         <ExercisePicker
           dictionary={dictionary}
-          takenByMe={session.exercises.map(e => e.exercise)}
-          takenByAll={many
-            ? session.exercises.map(e => e.exercise)
-              .filter(name => live.sessions.every(s => s.exercises.some(e => e.exercise === name)))
-            : null}
+          taken={session.exercises.map(e => e.exercise)}
+          others={live.sessions
+            .filter(s => s.session_id !== sid)
+            .map(s => ({ sessionId: s.session_id, label: s.user.id === meId ? 'я' : s.user.first_name }))}
           onPick={addExercise}
           onClose={() => setSheet(null)}
           onDictionaryChange={setDictionary}

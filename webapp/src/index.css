@@ -1685,7 +1685,7 @@ h3 { font-size: 1rem; font-weight: 600; }
   .sheet, .sheet-backdrop { animation: none; }
 }
 
-/* ── PR C: бокс / другое, «Всем участникам», цвет участника ── */
+/* ── Бокс / другое, «И <имя> тоже», цвет участника ── */
 .live-cta-note {
   position: relative;
   z-index: 1;
@@ -1736,9 +1736,8 @@ label.live-start__sub { display: block; }
 
 .live-chip-btn--person { border: 2px solid var(--chip); background: transparent; color: var(--chip); }
 .live-chip-btn--person.is-on { background: var(--chip); border-color: var(--chip); color: #0b0c0e; }
-.live__person { margin-top: 12px; color: var(--person); font-size: 28px; font-weight: 900; line-height: 1.1; }
-.live--person .live__exercise { border-left: 4px solid var(--person); padding-left: 12px; }
-.live--person .live__exercise h2 { margin-top: 4px; }
+.live--person .live__exercise { margin-top: 14px; border-left: 4px solid var(--person); padding-left: 12px; }
+.live--person .live__exercise h2 { margin-top: 0; }
 .live--person .set-row--active { border-color: var(--person); box-shadow: 0 0 0 2px var(--person); }
 
 .session-note { font-size: 14px; font-weight: 600; white-space: pre-line; overflow-wrap: anywhere; }
