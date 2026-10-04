@@ -10,7 +10,7 @@ import type {
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
-import { PencilIcon } from '../components/Icons'
+import { PencilIcon, PlayIcon } from '../components/Icons'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
 import PeriodCompare from '../components/PeriodCompare'
@@ -674,7 +674,7 @@ export default function Home() {
             </div>
 
             <button className={`live-cta${live ? ' live-cta--running' : ''}`} onClick={() => openWorkout()}>
-              <span className="live-cta__icon" aria-hidden="true">{live ? '▶' : '+'}</span>
+              <span className="live-cta__icon" aria-hidden="true">{live ? <PlayIcon size={18} /> : '+'}</span>
               <span className="live-cta__text">
                 {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
               </span>
