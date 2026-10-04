@@ -4,7 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from bot.config import settings
-from bot.db.migrate import upgrade_schema
+from bot.db.migrate import migrate_entries_to_sets, upgrade_schema
 from bot.db.models import Base
 
 engine = create_async_engine(settings.database_url, echo=False)
@@ -21,6 +21,8 @@ async def init_db() -> None:
         await conn.run_sync(Base.metadata.create_all)
         # Existing tables from an older version: add columns the models gained since.
         await conn.run_sync(upgrade_schema, Base.metadata)
+        # Legacy "sets × reps × weight" rows -> one row per set (once, marked in `meta`).
+        await conn.run_sync(migrate_entries_to_sets)
         # Partial unique index: at most one active booking per slot.
         # Closes the race window between check-then-insert in create_booking.
         await conn.execute(text(

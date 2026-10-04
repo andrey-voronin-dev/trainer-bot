@@ -121,7 +121,8 @@ async def test_app_works_on_an_upgraded_old_database(old_db):
     harness = BotHarness()
     user = harness.user(user_id=1, first_name="Старый", username="old_user")
     (history,) = texts(await harness.send(user, "/history"))
-    assert "Присед: 5×5" in history
+    # Old "5 × 5 @ 100" entry, migrated to five sets, keeps its place before "Выпады".
+    assert "• Присед: 100×5 ×5\n    • Выпады: 20×12 ×3" in history
     await harness.send(user, "/newworkout")
     assert await harness.state(user) == "WorkoutFSM:waiting_for_session_notes"
 

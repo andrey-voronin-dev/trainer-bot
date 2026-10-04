@@ -10,10 +10,13 @@ is changed: give the column a constant default in the model (e.g. `default=False
 or migrate that table by hand.
 """
 import logging
+from datetime import datetime
 
-from sqlalchemy import Column, Connection, MetaData, Table, inspect, text
+from sqlalchemy import Column, Connection, MetaData, Table, insert, inspect, select, text
 
 log = logging.getLogger(__name__)
+
+SETS_MIGRATION_KEY = "sets_from_entries"
 
 
 class SchemaUpgradeError(RuntimeError):
@@ -92,3 +95,50 @@ def upgrade_schema(conn: Connection, metadata: MetaData) -> list[str]:
             if column.name in index.columns:
                 index.create(conn, checkfirst=True)
     return statements
+
+
+def migrate_entries_to_sets(conn: Connection) -> tuple[int, int] | None:
+    """One-time data migration, marked in `meta`: every legacy exercise_entries row
+    ("sets × reps × weight") becomes `sets` rows in workout_sets, plus one
+    session_exercises row per exercise of the session. exercise_entries is kept as is.
+
+    Entries of the same exercise in one session continue one set_no sequence.
+    Returns (entries, sets) when it ran, None when it had already run."""
+    from bot.db.models import ExerciseEntry, Meta, SessionExercise, WorkoutSession, WorkoutSet
+
+    meta = Meta.__table__
+    if conn.execute(select(meta.c.key).where(meta.c.key == SETS_MIGRATION_KEY)).first():
+        return None
+
+    entry, ws = ExerciseEntry.__table__, WorkoutSession.__table__
+    entries = conn.execute(
+        select(entry, ws.c.started_at)
+        .join(ws, ws.c.id == entry.c.session_id)
+        .order_by(entry.c.session_id, entry.c.order, entry.c.id)
+    ).all()
+
+    listed: set[tuple[int, str]] = set()
+    next_set_no: dict[tuple[int, str], int] = {}
+    exercise_rows, set_rows = [], []
+    for e in entries:
+        key = (e.session_id, e.name)
+        if key not in listed:
+            listed.add(key)
+            exercise_rows.append({"session_id": e.session_id, "exercise": e.name, "order": e.order})
+        stamp = e.started_at or datetime.utcnow()
+        for n in range(1, e.sets + 1):
+            next_set_no[key] = next_set_no.get(key, 0) + 1
+            set_rows.append({
+                "session_id": e.session_id, "exercise": e.name, "set_no": next_set_no[key],
+                "weight_kg": e.weight_kg, "per_side": False, "reps": e.reps, "side": None,
+                "warmup": False, "rpe": None, "client_uid": f"legacy-{e.id}-{n}",
+                "created_at": stamp, "updated_at": stamp,
+            })
+
+    if exercise_rows:
+        conn.execute(insert(SessionExercise.__table__), exercise_rows)
+    if set_rows:
+        conn.execute(insert(WorkoutSet.__table__), set_rows)
+    conn.execute(insert(meta), {"key": SETS_MIGRATION_KEY, "value": f"{len(entries)} entries -> {len(set_rows)} sets"})
+    log.info("Data migration: %d entries -> %d sets", len(entries), len(set_rows))
+    return len(entries), len(set_rows)

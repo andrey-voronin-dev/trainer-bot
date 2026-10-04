@@ -35,7 +35,7 @@ async def cmd_admin_stats(message: Message, session: AsyncSession) -> None:
         f"Пользователей: <b>{stats['users']}</b>\n"
         f"Тренировок: <b>{stats['sessions']}</b> "
         f"(завершённых: <b>{stats['sessions_finished']}</b>)\n"
-        f"Упражнений записано: <b>{stats['exercises']}</b>\n"
+        f"Подходов записано: <b>{stats['sets']}</b>\n"
         f"Записей веса тела: <b>{stats['bodyweight_entries']}</b>\n"
         f"Общий тоннаж: <b>{stats['total_volume_kg']:.0f} кг</b>\n\n"
         f"<b>Топ-10 по тренировкам:</b>\n{top_lines}"

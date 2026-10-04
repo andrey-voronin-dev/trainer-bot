@@ -1,13 +1,31 @@
 import datetime as dt
 import json
+import uuid
 from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, case, delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from bot.db.models import Booking, BodyWeightEntry, ExerciseEntry, TemplateExercise, User, WorkoutSession, WorkoutTemplate
+from bot.db.models import (
+    Booking,
+    BodyWeightEntry,
+    SessionExercise,
+    TemplateExercise,
+    User,
+    WorkoutSession,
+    WorkoutSet,
+    WorkoutTemplate,
+)
+
+# Numbers derived from sets: warm-up sets do not count, and a weight entered per side
+# counts twice (both sides are lifted). Only finished sessions count: an unfinished
+# one is a workout in progress.
+EFFECTIVE_WEIGHT = case((WorkoutSet.per_side, WorkoutSet.weight_kg * 2), else_=WorkoutSet.weight_kg)
+WORKING_SET = WorkoutSet.warmup.is_(False)
+VOLUME = func.coalesce(func.sum(EFFECTIVE_WEIGHT * WorkoutSet.reps), 0.0)
+FINISHED = WorkoutSession.finished_at.isnot(None)
 
 
 def parse_favorites(raw: str | None) -> list[str]:
@@ -55,37 +73,47 @@ async def create_finished_session(
 ) -> WorkoutSession:
     """Save a whole workout at once. Nothing is written until the workout is finished,
     so an abandoned or failed save leaves no unfinished session in the database.
-    exercises: dicts with name, sets, reps, weight_kg; order is their position."""
-    ws = WorkoutSession(user_id=user_id, notes=notes, started_at=started_at, finished_at=finished_at)
-    ws.exercises = [
-        ExerciseEntry(name=ex["name"], sets=ex["sets"], reps=ex["reps"], weight_kg=ex["weight_kg"], order=i)
-        for i, ex in enumerate(exercises)
-    ]
+    exercises: dicts with name, sets (count), reps, weight_kg -> one row per set."""
+    ws = WorkoutSession(
+        user_id=user_id, notes=notes, started_at=started_at, finished_at=finished_at,
+        created_by=user_id, sets=[], exercise_list=[],
+    )
+    for ex in exercises:
+        _append_sets(ws, ex["name"], ex["sets"], ex["reps"], ex["weight_kg"])
     session.add(ws)
     await session.flush()
     return ws
 
 
-async def add_exercise(
-    session: AsyncSession,
-    session_id: int,
-    name: str,
-    sets: int,
-    reps: int,
-    weight_kg: float,
-    order: int,
-) -> ExerciseEntry:
-    entry = ExerciseEntry(
-        session_id=session_id,
-        name=name,
-        sets=sets,
-        reps=reps,
-        weight_kg=weight_kg,
-        order=order,
-    )
-    session.add(entry)
-    await session.flush()
-    return entry
+def new_client_uid() -> str:
+    return str(uuid.uuid4())
+
+
+def _ensure_exercise(ws: WorkoutSession, name: str) -> SessionExercise:
+    """The session's SessionExercise for `name`, appended to the end if missing."""
+    for se in ws.exercise_list:
+        if se.exercise == name:
+            return se
+    se = SessionExercise(exercise=name, order=max((e.order for e in ws.exercise_list), default=0) + 1)
+    ws.exercise_list.append(se)
+    return se
+
+
+def _append_sets(
+    ws: WorkoutSession, name: str, count: int, reps: int, weight_kg: float,
+    per_side: bool = False, side: str | None = None, warmup: bool = False,
+) -> list[WorkoutSet]:
+    _ensure_exercise(ws, name)
+    last_no = max((s.set_no for s in ws.sets if s.exercise == name), default=0)
+    new_sets = [
+        WorkoutSet(
+            exercise=name, set_no=last_no + i, weight_kg=weight_kg, per_side=per_side, reps=reps,
+            side=side, warmup=warmup, client_uid=new_client_uid(),
+        )
+        for i in range(1, count + 1)
+    ]
+    ws.sets.extend(new_sets)
+    return new_sets
 
 
 async def log_bodyweight(
@@ -106,7 +134,7 @@ async def delete_bodyweight_entry(session: AsyncSession, entry_id: int, user_id:
 
 async def get_session_count(session: AsyncSession, user_id: int) -> int:
     result = await session.execute(
-        select(func.count(WorkoutSession.id)).where(WorkoutSession.user_id == user_id)
+        select(func.count(WorkoutSession.id)).where(WorkoutSession.user_id == user_id, FINISHED)
     )
     return result.scalar_one()
 
@@ -121,8 +149,8 @@ async def get_recent_sessions(
 ) -> list[WorkoutSession]:
     stmt = (
         select(WorkoutSession)
-        .where(WorkoutSession.user_id == user_id)
-        .options(selectinload(WorkoutSession.exercises))
+        .where(WorkoutSession.user_id == user_id, FINISHED)
+        .options(selectinload(WorkoutSession.sets), selectinload(WorkoutSession.exercise_list))
         .order_by(WorkoutSession.started_at.desc())
     )
     if date_local is not None:
@@ -140,18 +168,15 @@ async def get_recent_sessions(
 
 async def get_exercise_prs(session: AsyncSession, user_id: int) -> list[dict]:
     stmt = (
-        select(
-            ExerciseEntry.name,
-            func.max(ExerciseEntry.weight_kg).label("max_weight"),
-        )
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
-        .where(WorkoutSession.user_id == user_id)
-        .group_by(ExerciseEntry.name)
-        .order_by(func.max(ExerciseEntry.weight_kg).desc())
+        select(WorkoutSet.exercise, func.max(EFFECTIVE_WEIGHT).label("max_weight"))
+        .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
+        .where(WorkoutSession.user_id == user_id, FINISHED, WORKING_SET)
+        .group_by(WorkoutSet.exercise)
+        .order_by(func.max(EFFECTIVE_WEIGHT).desc())
     )
     result = await session.execute(stmt)
     return [
-        {"name": row.name, "max_weight": row.max_weight}
+        {"name": row.exercise, "max_weight": float(row.max_weight)}
         for row in result
     ]
 
@@ -171,7 +196,7 @@ async def get_bodyweight_history(
 async def count_recent_sessions(session: AsyncSession, user_id: int, offset: int = 0) -> bool:
     """Returns True if there are more sessions beyond the given offset."""
     result = await session.execute(
-        select(func.count(WorkoutSession.id)).where(WorkoutSession.user_id == user_id)
+        select(func.count(WorkoutSession.id)).where(WorkoutSession.user_id == user_id, FINISHED)
     )
     total = result.scalar_one()
     return total > offset
@@ -187,29 +212,28 @@ async def get_global_stats(session: AsyncSession) -> dict:
             select(func.count(WorkoutSession.id)).where(WorkoutSession.finished_at.isnot(None))
         )
     ).scalar_one()
-    exercises_count = (
-        await session.execute(select(func.count(ExerciseEntry.id)))
+    sets_count = (
+        await session.execute(
+            select(func.count(WorkoutSet.id))
+            .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
+            .where(FINISHED)
+        )
     ).scalar_one()
     bw_count = (
         await session.execute(select(func.count(BodyWeightEntry.id)))
     ).scalar_one()
     total_volume = (
         await session.execute(
-            select(
-                func.coalesce(
-                    func.sum(
-                        ExerciseEntry.sets * ExerciseEntry.reps * ExerciseEntry.weight_kg
-                    ),
-                    0.0,
-                )
-            )
+            select(VOLUME)
+            .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
+            .where(FINISHED, WORKING_SET)
         )
     ).scalar_one()
     return {
         "users": users_count,
         "sessions": sessions_count,
         "sessions_finished": finished_count,
-        "exercises": exercises_count,
+        "sets": sets_count,
         "bodyweight_entries": bw_count,
         "total_volume_kg": float(total_volume or 0.0),
     }
@@ -236,13 +260,15 @@ async def get_exercise_progress(
     resolved_name is None if nothing matches. rows are the latest `limit` sessions,
     oldest first."""
     name_stmt = (
-        select(ExerciseEntry.name)
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
+        select(WorkoutSet.exercise)
+        .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
-            ExerciseEntry.name.like(exercise_name_prefix + "%"),
+            FINISHED,
+            WORKING_SET,
+            WorkoutSet.exercise.like(exercise_name_prefix + "%"),
         )
-        .order_by((ExerciseEntry.name == exercise_name_prefix).desc())
+        .order_by((WorkoutSet.exercise == exercise_name_prefix).desc())
         .limit(1)
     )
     resolved = (await session.execute(name_stmt)).scalar_one_or_none()
@@ -252,12 +278,14 @@ async def get_exercise_progress(
     stmt = (
         select(
             WorkoutSession.started_at,
-            func.max(ExerciseEntry.weight_kg).label("max_weight"),
+            func.max(EFFECTIVE_WEIGHT).label("max_weight"),
         )
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
+        .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
-            ExerciseEntry.name == resolved,
+            FINISHED,
+            WORKING_SET,
+            WorkoutSet.exercise == resolved,
         )
         .group_by(WorkoutSession.id)
         .order_by(WorkoutSession.started_at.desc())
@@ -279,7 +307,7 @@ async def get_top_users_by_sessions(
             User.first_name,
             func.count(WorkoutSession.id).label("sessions_count"),
         )
-        .outerjoin(WorkoutSession, WorkoutSession.user_id == User.id)
+        .outerjoin(WorkoutSession, and_(WorkoutSession.user_id == User.id, FINISHED))
         .group_by(User.id)
         .order_by(func.count(WorkoutSession.id).desc(), User.id.asc())
         .limit(limit)
@@ -304,12 +332,12 @@ async def get_user_profile_summary(session: AsyncSession, user_id: int) -> dict 
         return None
     sessions_count = (
         await session.execute(
-            select(func.count(WorkoutSession.id)).where(WorkoutSession.user_id == user_id)
+            select(func.count(WorkoutSession.id)).where(WorkoutSession.user_id == user_id, FINISHED)
         )
     ).scalar_one()
     last_session_at = (
         await session.execute(
-            select(func.max(WorkoutSession.started_at)).where(WorkoutSession.user_id == user_id)
+            select(func.max(WorkoutSession.started_at)).where(WorkoutSession.user_id == user_id, FINISHED)
         )
     ).scalar_one_or_none()
     last_weight = (
@@ -517,16 +545,12 @@ async def get_period_stats(
     sessions_count = (await session.execute(sessions_stmt)).scalar_one()
 
     volume_stmt = (
-        select(
-            func.coalesce(
-                func.sum(ExerciseEntry.sets * ExerciseEntry.reps * ExerciseEntry.weight_kg),
-                0.0,
-            )
-        )
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
+        select(VOLUME)
+        .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
-            WorkoutSession.finished_at.isnot(None),
+            FINISHED,
+            WORKING_SET,
             WorkoutSession.started_at >= start_dt,
             WorkoutSession.started_at <= end_dt,
         )
@@ -534,22 +558,21 @@ async def get_period_stats(
     total_volume = float((await session.execute(volume_stmt)).scalar_one() or 0.0)
 
     top_ex_stmt = (
-        select(
-            ExerciseEntry.name,
-            func.max(ExerciseEntry.weight_kg).label("max_weight"),
-        )
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
+        select(WorkoutSet.exercise, func.max(EFFECTIVE_WEIGHT).label("max_weight"))
+        .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
+            FINISHED,
+            WORKING_SET,
             WorkoutSession.started_at >= start_dt,
             WorkoutSession.started_at <= end_dt,
         )
-        .group_by(ExerciseEntry.name)
-        .order_by(func.max(ExerciseEntry.weight_kg).desc())
+        .group_by(WorkoutSet.exercise)
+        .order_by(func.max(EFFECTIVE_WEIGHT).desc())
         .limit(5)
     )
     top_exercises = [
-        {"name": row.name, "max_weight": row.max_weight}
+        {"name": row.exercise, "max_weight": float(row.max_weight)}
         for row in await session.execute(top_ex_stmt)
     ]
 
@@ -572,62 +595,141 @@ async def get_period_stats(
     }
 
 
-# --- Session/exercise edit queries ---
+# --- Sessions on sets ------------------------------------------------------
 
-async def update_exercise(
-    session: AsyncSession,
-    exercise_id: int,
-    session_id: int,
-    user_id: int,
-    name: str,
-    sets: int,
-    reps: int,
-    weight_kg: float,
-) -> ExerciseEntry:
-    result = await session.execute(
-        select(ExerciseEntry)
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
-        .where(
-            ExerciseEntry.id == exercise_id,
-            ExerciseEntry.session_id == session_id,
-            WorkoutSession.user_id == user_id,
-        )
-    )
-    entry = result.scalar_one_or_none()
-    if entry is None:
-        raise ValueError("not_found")
-    entry.name = name
-    entry.sets = sets
-    entry.reps = reps
-    entry.weight_kg = weight_kg
-    return entry
-
-
-async def delete_exercise(
-    session: AsyncSession, exercise_id: int, session_id: int, user_id: int
-) -> None:
-    result = await session.execute(
-        select(ExerciseEntry)
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
-        .where(
-            ExerciseEntry.id == exercise_id,
-            ExerciseEntry.session_id == session_id,
-            WorkoutSession.user_id == user_id,
-        )
-    )
-    entry = result.scalar_one_or_none()
-    if entry is None:
-        raise ValueError("not_found")
-    await session.delete(entry)
-
-
-async def delete_session(session: AsyncSession, session_id: int, user_id: int) -> None:
+async def load_session(session: AsyncSession, session_id: int) -> WorkoutSession | None:
+    """A session with its sets and exercise list loaded (needed for async access and
+    for the delete cascade)."""
     result = await session.execute(
         select(WorkoutSession)
         .where(WorkoutSession.id == session_id)
-        .options(selectinload(WorkoutSession.exercises))
+        .options(
+            selectinload(WorkoutSession.sets),
+            selectinload(WorkoutSession.exercise_list),
+            selectinload(WorkoutSession.legacy_entries),
+        )
     )
-    ws = result.scalar_one_or_none()
+    return result.scalar_one_or_none()
+
+
+def ordered_sets(ws: WorkoutSession) -> list[WorkoutSet]:
+    """Sets in workout order: by the exercise's place in the session, then set_no.
+    Equal places (old rows all had order 0) keep the order exercises were recorded in."""
+    place = {se.exercise: (se.order, se.id or 0) for se in ws.exercise_list}
+    return sorted(ws.sets, key=lambda s: (place.get(s.exercise, (1 << 30, 0)), s.exercise, s.set_no, s.id or 0))
+
+
+# --- Compatibility with the "sets × reps × weight" API --------------------
+# Until the per-set screen replaces it, the Mini App shows and edits a workout as
+# entries "name: sets × reps @ weight". Such an entry is a run of consecutive sets of
+# one exercise with identical values; its id is the id of the run's first set, which
+# stays stable while the entry is edited. Every write goes to workout_sets.
+
+def _run_values(s: WorkoutSet) -> tuple:
+    return (s.exercise, s.weight_kg, s.per_side, s.reps, s.side, s.warmup)
+
+
+def set_runs(ws: WorkoutSession) -> list[list[WorkoutSet]]:
+    runs: list[list[WorkoutSet]] = []
+    for s in ordered_sets(ws):
+        if runs and _run_values(runs[-1][-1]) == _run_values(s):
+            runs[-1].append(s)
+        else:
+            runs.append([s])
+    return runs
+
+
+def run_entries(ws: WorkoutSession) -> list[dict]:
+    """The session as legacy entries: {id, name, sets, reps, weight_kg, order}."""
+    return [
+        {"id": run[0].id, "name": run[0].exercise, "sets": len(run), "reps": run[0].reps,
+         "weight_kg": run[0].weight_kg, "order": i}
+        for i, run in enumerate(set_runs(ws))
+    ]
+
+
+async def _owned_session(session: AsyncSession, session_id: int, user_id: int) -> WorkoutSession:
+    ws = await load_session(session, session_id)
+    if ws is None or ws.user_id != user_id:
+        raise ValueError("not_found")
+    return ws
+
+
+def _renumber(sets: list[WorkoutSet]) -> None:
+    for no, s in enumerate(sets, start=1):
+        s.set_no = no
+
+
+def _drop_exercise_if_empty(ws: WorkoutSession, name: str) -> None:
+    if not any(s.exercise == name for s in ws.sets):
+        ws.exercise_list[:] = [se for se in ws.exercise_list if se.exercise != name]
+
+
+async def add_exercise_run(
+    session: AsyncSession, session_id: int, user_id: int,
+    name: str, sets: int, reps: int, weight_kg: float,
+) -> dict:
+    ws = await _owned_session(session, session_id, user_id)
+    added = _append_sets(ws, name, sets, reps, weight_kg)
+    await session.flush()
+    order = len(set_runs(ws)) - 1
+    return {"id": added[0].id, "name": name, "sets": sets, "reps": reps, "weight_kg": weight_kg, "order": order}
+
+
+async def update_exercise_run(
+    session: AsyncSession, run_id: int, session_id: int, user_id: int,
+    name: str, sets: int, reps: int, weight_kg: float,
+) -> dict:
+    ws = await _owned_session(session, session_id, user_id)
+    runs = set_runs(ws)
+    index = next((i for i, run in enumerate(runs) if run[0].id == run_id), None)
+    if index is None:
+        raise ValueError("not_found")
+    run = runs[index]
+    old_name = run[0].exercise
+    old_sequence = [s for s in ordered_sets(ws) if s.exercise == old_name]
+    start = old_sequence.index(run[0])
+    before, after = old_sequence[:start], old_sequence[start + len(run):]
+
+    kept, dropped = run[:sets], run[sets:]
+    for s in kept:
+        s.exercise, s.reps, s.weight_kg = name, reps, weight_kg
+    for s in dropped:
+        ws.sets.remove(s)
+    template = run[0]
+    added = [
+        WorkoutSet(exercise=name, set_no=0, weight_kg=weight_kg, per_side=template.per_side, reps=reps,
+                   side=template.side, warmup=template.warmup, client_uid=new_client_uid())
+        for _ in range(sets - len(kept))
+    ]
+    ws.sets.extend(added)
+
+    if name == old_name:
+        _renumber(before + kept + added + after)
+    else:
+        _renumber(before + after)
+        _ensure_exercise(ws, name)
+        others = [s for s in ordered_sets(ws) if s.exercise == name and s not in kept and s not in added]
+        _renumber(others + kept + added)
+        _drop_exercise_if_empty(ws, old_name)
+    await session.flush()
+    return {"id": run[0].id, "name": name, "sets": sets, "reps": reps, "weight_kg": weight_kg, "order": index}
+
+
+async def delete_exercise_run(session: AsyncSession, run_id: int, session_id: int, user_id: int) -> None:
+    ws = await _owned_session(session, session_id, user_id)
+    run = next((r for r in set_runs(ws) if r[0].id == run_id), None)
+    if run is None:
+        raise ValueError("not_found")
+    name = run[0].exercise
+    for s in run:
+        ws.sets.remove(s)
+    _renumber([s for s in ordered_sets(ws) if s.exercise == name])
+    _drop_exercise_if_empty(ws, name)
+
+
+async def delete_session(session: AsyncSession, session_id: int, user_id: int) -> None:
+    ws = await load_session(session, session_id)
     if ws is None or ws.user_id != user_id:
         raise ValueError("not_found")
     await session.delete(ws)
@@ -744,13 +846,12 @@ async def get_week_stats(session: AsyncSession, user_id: int, week_offset: int =
     ]
 
     volume_stmt = (
-        select(func.coalesce(
-            func.sum(ExerciseEntry.sets * ExerciseEntry.reps * ExerciseEntry.weight_kg), 0.0
-        ))
-        .join(WorkoutSession, ExerciseEntry.session_id == WorkoutSession.id)
+        select(VOLUME)
+        .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(
             WorkoutSession.user_id == user_id,
-            WorkoutSession.finished_at.isnot(None),
+            FINISHED,
+            WORKING_SET,
             WorkoutSession.started_at >= week_start,
             WorkoutSession.started_at < week_end,
         )

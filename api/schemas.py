@@ -14,15 +14,41 @@ class ExerciseEntrySchema(BaseModel):
     order: int
 
 
-class WorkoutSessionSchema(BaseModel):
+class WorkoutSetSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
+    id: int
+    exercise: str
+    set_no: int
+    weight_kg: float  # as entered: per side when per_side
+    per_side: bool
+    reps: int
+    side: str | None
+    warmup: bool
+    rpe: float | None
+    client_uid: str
+
+
+class WorkoutSessionSchema(BaseModel):
     id: int
     user_id: int
     started_at: datetime
     finished_at: datetime | None
     notes: str | None
+    # "sets × reps × weight" entries derived from the sets, for the current Mini App
     exercises: list[ExerciseEntrySchema] = []
+    sets: list[WorkoutSetSchema] = []  # in workout order
+
+
+def session_schema(ws) -> WorkoutSessionSchema:
+    """A WorkoutSession loaded with sets and exercise_list (see queries.load_session)."""
+    from bot.db.queries import ordered_sets, run_entries
+
+    return WorkoutSessionSchema(
+        id=ws.id, user_id=ws.user_id, started_at=ws.started_at, finished_at=ws.finished_at, notes=ws.notes,
+        exercises=[ExerciseEntrySchema(**entry) for entry in run_entries(ws)],
+        sets=[WorkoutSetSchema.model_validate(s) for s in ordered_sets(ws)],
+    )
 
 
 class BodyWeightEntrySchema(BaseModel):
