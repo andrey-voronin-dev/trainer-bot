@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db import queries
 from bot.keyboards.reply import MENU_BUTTONS, main_menu_kb
-from bot.states.fsm import BodyWeightFSM, WorkoutFSM
+from bot.states.fsm import BodyWeightFSM
 
 router = Router()
 
@@ -21,7 +21,7 @@ async def cmd_start(message: Message, session: AsyncSession) -> None:
         f"Привет, {escape(user.first_name)}! 💪\n"
         "Я помогу тебе отслеживать тренировки.\n\n"
         "Используй меню ниже или команды:\n"
-        "/newworkout — новая тренировка\n"
+        "/newworkout — открыть тренировку в приложении\n"
         "/bodyweight — записать вес тела\n"
         "/stats — статистика\n"
         "/history — история тренировок\n"
@@ -34,7 +34,7 @@ async def cmd_start(message: Message, session: AsyncSession) -> None:
 async def cmd_help(message: Message) -> None:
     await message.answer(
         "Команды:\n"
-        "/newworkout — начать новую тренировку\n"
+        "/newworkout — открыть тренировку в приложении\n"
         "/bodyweight — записать вес тела\n"
         "/stats — показать статистику\n"
         "/history — история тренировок\n"
@@ -53,31 +53,17 @@ async def cmd_cancel(message: Message, state: FSMContext) -> None:
 
 
 # --- Guard for step-by-step text input ----------------------------------
-# While the bot waits for a typed answer, a sticker/photo (no text), a menu button
-# or another command must not be saved as the answer. This router runs before the
-# workout/bodyweight routers, so the guard intercepts such messages first.
+# While the bot waits for a typed answer (body weight), a sticker/photo (no text),
+# a menu button or another command must not be saved as the answer. This router runs
+# before the bodyweight router, so the guard intercepts such messages first.
 
-_TEXT_INPUT_STATES = StateFilter(
-    WorkoutFSM.waiting_for_session_notes,
-    WorkoutFSM.waiting_for_exercise_name,
-    WorkoutFSM.waiting_for_sets,
-    WorkoutFSM.waiting_for_reps,
-    WorkoutFSM.waiting_for_weight,
-    BodyWeightFSM.waiting_for_weight,
-)
+_TEXT_INPUT_STATES = StateFilter(BodyWeightFSM.waiting_for_weight)
 
 
-def _interrupts_input(message: Message, raw_state: str | None) -> bool:
+def _interrupts_input(message: Message) -> bool:
     text = message.text
-    if text is None:
-        return True
-    if text in MENU_BUTTONS:
-        return True
-    if text.startswith("/"):
-        command = text.split(maxsplit=1)[0].split("@", 1)[0]
-        # /skip is a valid answer only to the notes question; /cancel is handled above.
-        return not (command == "/skip" and raw_state == WorkoutFSM.waiting_for_session_notes.state)
-    return False
+    # /cancel is handled above, so any command here is an interruption.
+    return text is None or text in MENU_BUTTONS or text.startswith("/")
 
 
 @router.message(_TEXT_INPUT_STATES, _interrupts_input)

@@ -5,10 +5,6 @@ from aiogram.types import InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 
-class WorkoutAction(CallbackData, prefix="wo"):
-    action: str
-
-
 class StatsAction(CallbackData, prefix="stats"):
     action: str
     page: int = 0
@@ -16,14 +12,6 @@ class StatsAction(CallbackData, prefix="stats"):
 
 class ExerciseChartAction(CallbackData, prefix="exch"):
     key: str
-
-
-def add_more_or_finish_kb() -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-    builder.button(text="➕ Добавить упражнение", callback_data=WorkoutAction(action="add_more"))
-    builder.button(text="✅ Завершить тренировку", callback_data=WorkoutAction(action="finish"))
-    builder.adjust(1)
-    return builder.as_markup()
 
 
 def stats_menu_kb() -> InlineKeyboardMarkup:

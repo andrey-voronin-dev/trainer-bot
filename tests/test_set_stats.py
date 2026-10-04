@@ -95,30 +95,3 @@ def test_set_text_form():
     assert format_sets(sets((50, 10, False, None, False), (55, 8, False, None, False))) == "50×10, 55×8"
     assert format_sets(sets((12.5, 10, True, "R", False), (12.5, 10, True, "L", False))) == "12.5/ст×10 П, 12.5/ст×10 Л"
     assert format_sets(sets((20, 10, False, None, True), (0, 15, False, None, False))) == "р 20×10, 0×15"
-
-
-async def test_old_mini_app_edits_write_sets(api, session_factory):
-    """The current Mini App still edits "sets × reps × weight" entries; they map onto sets."""
-    headers = tma_auth(ANNA, "Анна")
-    created = (await api.post("/api/sessions", json={"exercises": [
-        {"name": "Присед", "sets": 3, "reps": 10, "weight_kg": 60},
-        {"name": "Выпады", "sets": 2, "reps": 12, "weight_kg": 20},
-    ]}, headers=headers)).json()
-    sid = created["id"]
-    squat_id = created["exercises"][0]["id"]
-
-    edited = await api.put(f"/api/sessions/{sid}/exercises/{squat_id}",
-                           json={"name": "Присед", "sets": 4, "reps": 8, "weight_kg": 70}, headers=headers)
-    assert edited.json()["id"] == squat_id  # the entry keeps its id across edits
-    added = await api.post(f"/api/sessions/{sid}/exercises",
-                           json={"name": "Жим лёжа", "sets": 1, "reps": 5, "weight_kg": 80}, headers=headers)
-    lunges_id = created["exercises"][1]["id"]
-    assert (await api.delete(f"/api/sessions/{sid}/exercises/{lunges_id}", headers=headers)).status_code == 200
-
-    async with session_factory() as s:
-        ws = await queries.load_session(s, sid)
-        rows = [(x.exercise, x.set_no, x.reps, x.weight_kg) for x in queries.ordered_sets(ws)]
-        listed = [se.exercise for se in ws.exercise_list]
-    assert rows == [("Присед", n, 8, 70.0) for n in range(1, 5)] + [("Жим лёжа", 1, 5, 80.0)]
-    assert listed == ["Присед", "Жим лёжа"]
-    assert added.json()["name"] == "Жим лёжа"

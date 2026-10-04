@@ -53,14 +53,3 @@ async def test_admin_stats_escapes_user_names(harness):
     (reply,) = texts(await harness.send(admin, "/admin_stats"))
     assert_telegram_html(reply)
     assert escape(EVIL) in reply
-
-
-async def test_saved_exercise_confirmation_escapes_name(harness):
-    user = harness.user()
-    await harness.send(user, "/start")
-    for step in ("/newworkout", "/skip", EVIL, "3", "10"):
-        await harness.send(user, step)
-
-    (reply,) = texts(await harness.send(user, "50"))
-    assert_telegram_html(reply)
-    assert f"<b>{escape(EVIL)}</b>" in reply
