@@ -8,24 +8,38 @@ export interface OtherParticipant {
   label: string  // «И <label> тоже»
 }
 
+/** Adding stopped part way: `added` went in, the rest did not. */
+export class AddExercisesError extends Error {
+  added: string[]
+
+  constructor(added: string[], message: string) {
+    super(message)
+    this.added = added
+  }
+}
+
 interface Props {
   dictionary: ExerciseDictionary | null
   taken: string[]  // already in the current person's workout
   /** The other people of a joint workout; empty when one person trains. */
   others: OtherParticipant[]
-  /** The exercise goes to the current person and to the sessions in `alsoFor`. */
-  onPick: (name: string, alsoFor: number[]) => Promise<void>
+  /** Adds the exercises in this order to the current person and to the sessions in `alsoFor`;
+   *  throws AddExercisesError when it stops part way. */
+  onAdd: (names: string[], alsoFor: number[]) => Promise<void>
   onClose: () => void
   onDictionaryChange: (d: ExerciseDictionary) => void
 }
 
-/** «+ упражнение»: search the dictionary by name and synonyms (case and ё/е do not
- *  matter); «Добавить новое» saves a name with its group to custom_exercises. The exercise
- *  goes to the current person only; in a joint workout «И <имя> тоже» adds it to someone
- *  else as well. Those boxes are off every time the window opens: people training together
- *  often do different exercises. */
-export default function ExercisePicker({ dictionary, taken, others, onPick, onClose, onDictionaryChange }: Props) {
+/** «+ упражнение»: a plan for the workout in one go. A tap marks an exercise with its number
+ *  in the order of taps (a second tap unmarks it); marks survive a new search; «Добавить N»
+ *  adds them in that order — the app cannot reorder exercises, so the order of taps is the
+ *  plan. Search by name and synonyms (case and ё/е do not matter); «Добавить новое» saves a
+ *  name with its group to custom_exercises and marks it. In a joint workout «И <имя> тоже»
+ *  adds the marked exercises to someone else as well; those boxes are off every time the
+ *  window opens: people training together often do different exercises. */
+export default function ExercisePicker({ dictionary, taken, others, onAdd, onClose, onDictionaryChange }: Props) {
   const [query, setQuery] = useState('')
+  const [marked, setMarked] = useState<string[]>([])
   const [alsoFor, setAlsoFor] = useState<number[]>([])
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
@@ -37,22 +51,38 @@ export default function ExercisePicker({ dictionary, taken, others, onPick, onCl
   const found = useMemo(() => searchExercises(items, query), [items, query])
   const exact = query.trim() ? findExact(items, query) : undefined
 
-  async function pick(name: string) {
-    setBusy(true)
-    setError('')
-    try {
-      await onPick(name, alsoFor)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-      setBusy(false)
-    }
+  function toggleMark(name: string) {
+    setMarked(prev => (prev.includes(name) ? prev.filter(n => n !== name) : [...prev, name]))
+  }
+
+  function mark(name: string) {
+    setMarked(prev => (prev.includes(name) ? prev : [...prev, name]))
   }
 
   function toggleAlso(sessionId: number, on: boolean) {
     setAlsoFor(prev => (on ? [...prev, sessionId] : prev.filter(id => id !== sessionId)))
   }
 
-  async function addNew() {
+  async function addMarked() {
+    setBusy(true)
+    setError('')
+    try {
+      await onAdd(marked, alsoFor)
+    } catch (e) {
+      // What went in is no longer marked; the failed one and the rest stay for another try.
+      const added = e instanceof AddExercisesError ? e.added : []
+      setMarked(prev => prev.filter(n => !added.includes(n)))
+      setError(e instanceof Error ? e.message : 'Ошибка')
+      setBusy(false)
+    }
+  }
+
+  function backToSearch() {
+    setAdding(false)
+    setGroup('')
+  }
+
+  async function saveNew() {
     const name = newName.trim()
     if (!name || !group) return
     setBusy(true)
@@ -60,18 +90,24 @@ export default function ExercisePicker({ dictionary, taken, others, onPick, onCl
     try {
       const created = await api.post<DictionaryExercise>('/api/exercises/custom', { name, group })
       if (dictionary) onDictionaryChange({ ...dictionary, exercises: [...dictionary.exercises, created] })
-      await onPick(created.name, alsoFor)
+      mark(created.name)
+      backToSearch()
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Ошибка'
       const existing = message.startsWith('409') ? findExact(items, name) : undefined
-      if (existing) { await pick(existing.name); return }
-      setError(message.startsWith('409') ? 'Такое упражнение уже есть — найди его в поиске' : message)
+      if (existing) {
+        mark(existing.name)
+        backToSearch()
+      } else {
+        setError(message.startsWith('409') ? 'Такое упражнение уже есть — найди его в поиске' : message)
+      }
+    } finally {
       setBusy(false)
     }
   }
 
   return (
-    <div className="live-picker" role="dialog" aria-label="Добавить упражнение">
+    <div className={`live-picker${marked.length > 0 ? ' live-picker--with-bar' : ''}`} role="dialog" aria-label="Добавить упражнение">
       <div className="live-picker__top">
         <button type="button" className="live-icon-btn" aria-label="Закрыть" onClick={onClose}>✕</button>
         {adding ? (
@@ -88,18 +124,7 @@ export default function ExercisePicker({ dictionary, taken, others, onPick, onCl
         )}
       </div>
 
-      {others.map(o => (
-        <label key={o.sessionId} className="live-switch">
-          <input
-            type="checkbox"
-            checked={alsoFor.includes(o.sessionId)}
-            onChange={e => toggleAlso(o.sessionId, e.target.checked)}
-          />
-          <span>И {o.label} тоже</span>
-        </label>
-      ))}
-
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
 
       {adding ? (
         <div className="live-picker__new">
@@ -123,21 +148,29 @@ export default function ExercisePicker({ dictionary, taken, others, onPick, onCl
               >{g}</button>
             ))}
           </div>
-          <button type="button" className="btn btn-primary live-big" disabled={busy || !newName.trim() || !group} onClick={addNew}>
-            Добавить и выбрать
+          <button type="button" className="btn btn-primary live-big" disabled={busy || !newName.trim() || !group} onClick={saveNew}>
+            Сохранить и отметить
           </button>
-          <button type="button" className="btn btn-ghost live-big" onClick={() => setAdding(false)}>Назад к поиску</button>
+          <button type="button" className="btn btn-ghost live-big" onClick={backToSearch}>Назад к поиску</button>
         </div>
       ) : (
         <>
           {dictionary === null && <p className="hint">Загружаю словарь…</p>}
           <ul className="live-picker__list">
             {found.map(item => {
-              const already = taken.includes(item.name)
+              const number = marked.indexOf(item.name) + 1
+              const already = taken.includes(item.name) && number === 0
               return (
                 <li key={item.name}>
-                  <button type="button" disabled={busy || already} onClick={() => pick(item.name)}>
-                    <span>{item.name}</span>
+                  <button
+                    type="button"
+                    className={number > 0 ? 'is-marked' : undefined}
+                    aria-pressed={number > 0}
+                    disabled={busy || already}
+                    onClick={() => toggleMark(item.name)}
+                  >
+                    <span className="pick-mark" aria-hidden="true">{number > 0 ? `✓ ${number}` : ''}</span>
+                    <span className="pick-name">{item.name}</span>
                     <em>{already ? 'уже в тренировке' : item.group}</em>
                   </button>
                 </li>
@@ -157,6 +190,24 @@ export default function ExercisePicker({ dictionary, taken, others, onPick, onCl
             </button>
           )}
         </>
+      )}
+
+      {marked.length > 0 && !adding && (
+        <div className="live-picker__bar">
+          {others.map(o => (
+            <label key={o.sessionId} className="live-switch">
+              <input
+                type="checkbox"
+                checked={alsoFor.includes(o.sessionId)}
+                onChange={e => toggleAlso(o.sessionId, e.target.checked)}
+              />
+              <span>И {o.label} тоже</span>
+            </label>
+          ))}
+          <button type="button" className="btn btn-primary live-big live-picker__add" disabled={busy} onClick={addMarked}>
+            {busy ? 'Добавляю…' : `Добавить ${marked.length}`}
+          </button>
+        </div>
       )}
     </div>
   )

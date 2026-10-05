@@ -28,6 +28,8 @@ const DICTIONARY = {
     { name: SQUAT, group: 'ноги', synonyms: ['приседания', 'squat'], custom: false },
     { name: CURL, group: 'руки', synonyms: ['бицепс на скамье'], custom: false },
     { name: 'Разгибания на блоке', group: 'руки', synonyms: ['трицепс на блоке', 'французский жим на блоке'], custom: false },
+    { name: 'Жим лёжа', group: 'грудь', synonyms: ['жим штанги лёжа'], custom: false },
+    { name: 'Тяга в наклоне', group: 'спина', synonyms: ['тяга штанги в наклоне'], custom: false },
   ],
 }
 
@@ -65,6 +67,24 @@ const activeIndex = () => rows().findIndex(r => r.getAttribute('aria-current') =
 const check = (n: number) => fireEvent.click(screen.getByRole('button', { name: `Записать подход ${n}` }))
 /** The exercise being done: the one with the active row, or else the first unfolded one. */
 const heading = () => (document.querySelector('.ex--active .ex__name') ?? document.querySelector('.ex--open .ex__name'))?.textContent
+/** The answer to POST …/exercises: the session with every exercise added so far at the end. */
+function growing(base: LiveSession, lastFor: (name: string) => LastSets | null = () => lastOf(20, 3)) {
+  const added: string[] = []
+  return ({ body }: MockRequest): LiveSession => {
+    if (!added.includes(body.exercise)) added.push(body.exercise)
+    const start = base.exercises.length
+    return { ...base, exercises: [...base.exercises, ...added.map((name, i) => exercise(name, { order: start + i + 1, last: lastFor(name) }))] }
+  }
+}
+
+/** A row of the exercise window: aria-pressed when marked, the number in the order of taps. */
+const pickRow = (name: string) =>
+  within(screen.getByRole('dialog', { name: 'Добавить упражнение' })).getByRole('button', { name: new RegExp(`^${name}`) })
+const pick = (name: string) => fireEvent.click(pickRow(name))
+const markOf = (name: string) => (pickRow(name).getAttribute('aria-pressed') === 'true' ? pickRow(name).querySelector('.pick-mark')!.textContent : null)
+const search = (text: string) => fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: text } })
+const addButton = () => screen.queryByRole('button', { name: /^Добавить \d+$/ })
+
 /** The header of an exercise: a tap folds or unfolds it. */
 const header = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
 const isOpen = (name: string) => header(name).getAttribute('aria-expanded') === 'true'
@@ -310,8 +330,9 @@ describe('Workout screen: exercise marks and list', () => {
     await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
 
     fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
-    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'ФРАНЦУЗСКИЙ' } })
-    fireEvent.click(await screen.findByRole('button', { name: /Разгибания на блоке/ }))
+    search('ФРАНЦУЗСКИЙ')
+    pick('Разгибания на блоке')
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
 
     await waitFor(() => expect(heading()).toBe('Разгибания на блоке'))
     expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: 'Разгибания на блоке' }])
@@ -322,10 +343,16 @@ describe('Workout screen: exercise marks and list', () => {
     expect(within(picker).queryByRole('button', { name: /Разгибания/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: '+ Добавить новое: «Тяга Ёлкина»' }))
     fireEvent.click(screen.getByRole('button', { name: 'руки' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить и выбрать' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить и отметить' }))
 
-    await waitFor(() => expect(heading()).toBe('Тяга Ёлкина'))
+    // saved and marked, the window is back at the search; nothing is added yet
+    expect(await screen.findByLabelText('Поиск упражнения')).toBeTruthy()
+    expect(markOf('Тяга Ёлкина')).toBe('✓ 1')
     expect(bodiesOf(fetchMock, 'POST /api/exercises/custom')).toEqual([{ name: 'Тяга Ёлкина', group: 'руки' }])
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
+    await waitFor(() => expect(heading()).toBe('Тяга Ёлкина'))
   })
 
 })
@@ -370,18 +397,20 @@ describe('Joint workout: «И <имя> тоже» and whose set it is', () => {
 
   async function pickTriceps(fetchMock: ReturnType<typeof mockApi>, also: string[] = []) {
     await openPicker(fetchMock)
+    search('трицепс')
+    pick(TRICEPS)
     for (const name of also) fireEvent.click(box(name))
-    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'трицепс' } })
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(TRICEPS) }))
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
   }
 
   it('the exercise goes to the current person only by default', async () => {
     const { fetchMock } = setup(workout(me(), client()), addedRoutes)
 
     await openPicker(fetchMock)
+    search('трицепс')
+    pick(TRICEPS)
     expect(box('И Иван тоже').checked).toBe(false)
-    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'трицепс' } })
-    fireEvent.click(await screen.findByRole('button', { name: new RegExp(TRICEPS) }))
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
 
     await waitFor(() => expect(heading()).toBe(TRICEPS))
     expect(rowTexts()).toEqual(Array(4).fill('25 × 12'))
@@ -423,11 +452,13 @@ describe('Joint workout: «И <имя> тоже» and whose set it is', () => {
   it('the boxes are off every time the window opens', async () => {
     const { fetchMock } = setup(workout(me(), client()))
     await openPicker(fetchMock)
+    pick(TRICEPS)
     fireEvent.click(box('И Иван тоже'))
     expect(box('И Иван тоже').checked).toBe(true)
 
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
     fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
+    pick(TRICEPS)
 
     expect(box('И Иван тоже').checked).toBe(false)
   })
@@ -435,16 +466,19 @@ describe('Joint workout: «И <имя> тоже» and whose set it is', () => {
   it('one box per other participant; none when one person trains', async () => {
     const { fetchMock } = setup(workout(me(), client(), BORIS))
     await openPicker(fetchMock)
+    pick(TRICEPS)
     expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И Иван тоже', 'И Борис тоже'])
 
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
     fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
     fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
+    pick(TRICEPS)
     expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И я тоже', 'И Борис тоже'])
 
     cleanup()
     const alone = setup(workout(me()))
     await openPicker(alone.fetchMock)
+    pick(TRICEPS)
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
 
@@ -594,5 +628,156 @@ describe('Deleting the workout without finishing it', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
     fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку' }))
     expect(within(screen.getByRole('dialog', { name: 'Удалить тренировку целиком?' })).queryByText(/Записанные подходы/)).toBeNull()
+  })
+})
+
+describe('Several exercises at once: a plan in one window', () => {
+  const TRICEPS = 'Разгибания на блоке'
+  const BENCH = 'Жим лёжа'
+  const ROW = 'Тяга в наклоне'
+
+  async function openPicker(fetchMock: ReturnType<typeof mockApi>) {
+    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
+    fireEvent.click(screen.getByRole('button', { name: '+ упражнение' }))
+  }
+
+  it('a tap marks with a number, a second tap unmarks and the numbers move up', async () => {
+    const { fetchMock } = setup(workout(me()))
+    await openPicker(fetchMock)
+
+    pick(SQUAT)
+    pick(BENCH)
+    pick(TRICEPS)
+    expect([SQUAT, BENCH, TRICEPS].map(markOf)).toEqual(['✓ 1', '✓ 2', '✓ 3'])
+
+    pick(BENCH)
+    expect([SQUAT, BENCH, TRICEPS].map(markOf)).toEqual(['✓ 1', null, '✓ 2'])
+    expect(pickRow(BENCH).getAttribute('aria-pressed')).toBe('false')
+    expect((pickRow(CURL) as HTMLButtonElement).disabled).toBe(true)  // «уже в тренировке»
+    expect(requests(fetchMock).filter(r => r.startsWith('POST'))).toEqual([])  // nothing added by a tap
+  })
+
+  it('marks survive a new search', async () => {
+    const { fetchMock } = setup(workout(me()))
+    await openPicker(fetchMock)
+
+    search('жим')
+    pick(BENCH)
+    search('тяга')
+    expect(screen.queryByRole('button', { name: new RegExp(`^${BENCH}`) })).toBeNull()  // not in this search
+    pick(ROW)
+    expect(screen.getByRole('button', { name: 'Добавить 2' })).toBeTruthy()  // still counts the bench
+
+    search('')
+    expect([BENCH, ROW].map(markOf)).toEqual(['✓ 1', '✓ 2'])
+  })
+
+  it('«Добавить N»: none at zero, N is right, POSTs go in the order of taps', async () => {
+    const { fetchMock } = setup(workout(me()), { 'POST /api/live/sessions/41/exercises': growing(me()) })
+    await openPicker(fetchMock)
+    expect(addButton()).toBeNull()
+
+    pick(ROW)
+    expect(addButton()!.textContent).toBe('Добавить 1')
+    pick(BENCH)
+    pick(SQUAT)
+    expect(addButton()!.textContent).toBe('Добавить 3')
+
+    fireEvent.click(addButton()!)
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull())
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises').map(b => b.exercise)).toEqual([ROW, BENCH, SQUAT])
+    expect([...document.querySelectorAll('.ex__name')].map(n => n.textContent)).toEqual([CURL, ROW, BENCH, SQUAT])
+  })
+
+  it('«И <имя> тоже» adds every marked exercise to that participant too', async () => {
+    const { fetchMock } = setup(workout(me(), client()), {
+      'POST /api/live/sessions/41/exercises': growing(me()),
+      'POST /api/live/sessions/42/exercises': growing(client()),
+    })
+    await openPicker(fetchMock)
+    pick(BENCH)
+    pick(ROW)
+    fireEvent.click(screen.getByRole('checkbox', { name: 'И Иван тоже' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))
+
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises')).toHaveLength(2))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises').map(b => b.exercise)).toEqual([BENCH, ROW])
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises').map(b => b.exercise)).toEqual([BENCH, ROW])
+    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
+    expect([...document.querySelectorAll('.ex__name')].map(n => n.textContent)).toEqual([SQUAT, BENCH, ROW])
+  })
+
+  it('one marked: the current person moves to it, as before', async () => {
+    const { fetchMock } = setup(workout(me()), { 'POST /api/live/sessions/41/exercises': growing(me()) })
+    await openPicker(fetchMock)
+    pick(BENCH)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
+
+    await waitFor(() => expect(heading()).toBe(BENCH))
+  })
+
+  it('several marked with an exercise in progress: the current person stays, the new ones wait folded', async () => {
+    const { fetchMock } = setup(workout(me()), { 'POST /api/live/sessions/41/exercises': growing(me()) })
+    await openPicker(fetchMock)
+    pick(BENCH)
+    pick(ROW)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull())
+    expect(heading()).toBe(CURL)
+    expect([CURL, BENCH, ROW].map(isOpen)).toEqual([true, false, false])
+  })
+
+  it('several marked in an empty workout: the current person moves to the first', async () => {
+    const empty = me([])
+    const { fetchMock } = setup(workout(empty), { 'POST /api/live/sessions/41/exercises': growing(empty) })
+    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
+    fireEvent.click(screen.getByRole('button', { name: '+ Добавить упражнение' }))
+    pick(BENCH)
+    pick(ROW)
+    pick(SQUAT)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 3' }))
+
+    await waitFor(() => expect(heading()).toBe(BENCH))
+    expect([BENCH, ROW, SQUAT].map(isOpen)).toEqual([true, false, false])
+  })
+
+  it('an error on the second of three: the first is added, the second and third stay marked, the window stays', async () => {
+    let calls = 0
+    const grow = growing(me())
+    const { fetchMock } = setup(workout(me()), {
+      'POST /api/live/sessions/41/exercises': (req: MockRequest) => {
+        calls += 1
+        return calls === 2 ? new Response('database is locked', { status: 503 }) : grow(req)
+      },
+    })
+    await openPicker(fetchMock)
+    pick(BENCH)
+    pick(ROW)
+    pick(SQUAT)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 3' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Добавить упражнение' })
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('503')
+    expect([BENCH, ROW, SQUAT].map(markOf)).toEqual([null, '✓ 1', '✓ 2'])
+    expect(within(pickRow(BENCH)).getByText('уже в тренировке')).toBeTruthy()  // the first went in
+    expect(screen.getByRole('button', { name: 'Добавить 2' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))  // another try
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull())
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises').map(b => b.exercise)).toEqual([BENCH, ROW, ROW, SQUAT])
+    expect([...document.querySelectorAll('.ex__name')].map(n => n.textContent)).toEqual([CURL, BENCH, ROW, SQUAT])
+  })
+
+  it('✕ closes the window without adding anything', async () => {
+    const { fetchMock } = setup(workout(me()))
+    await openPicker(fetchMock)
+    pick(BENCH)
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull()
+    expect(requests(fetchMock).filter(r => r.startsWith('POST'))).toEqual([])
   })
 })

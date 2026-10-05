@@ -13,7 +13,7 @@ import { EFFORT_LABELS, formatNumber, formatSets } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
 import { dayMonth, mskShortDate } from '../../lib/time'
 import { ChevronIcon, TrashIcon } from '../Icons'
-import ExercisePicker from './ExercisePicker'
+import ExercisePicker, { AddExercisesError } from './ExercisePicker'
 import NumberField from './NumberField'
 import SetRow from './SetRow'
 import Sheet from './Sheet'
@@ -390,24 +390,48 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     return !!s && activeExerciseOf(s, viewsRef.current[sessionId] ?? NO_VIEW, plansRef.current) !== null
   }
 
-  /** Adds the exercise to the current person and to those ticked «И <имя> тоже»; each gets
-   *  rows from their own last time. The current person moves to it; somebody else moves only
-   *  when they have nothing in progress, so nobody is pulled out of an exercise. */
-  async function addExercise(name: string, alsoFor: number[]) {
-    const cleaned = name.split(/\s+/).filter(Boolean).join(' ')
-    const targets = [sid, ...alsoFor.filter(id => id !== sid)]
+  /** Whether the person has any planned set left anywhere in their list (an empty workout has none). */
+  function hasSetsToDoAnywhere(sessionId: number): boolean {
+    const s = liveRef.current.sessions.find(x => x.session_id === sessionId)
+    return !!s && s.exercises.some(e => hasSetsToDo(plansRef.current, sessionId, e.exercise))
+  }
+
+  /** «Добавить N»: the marked exercises, in the order they were tapped, go to the end of the
+   *  current person's list and of those ticked «И <имя> тоже»; each gets rows from their own
+   *  last time. Who moves is decided before anything is added:
+   *  - one exercise: the current person moves to it;
+   *  - several: the current person moves to the first only with no planned set left
+   *    anywhere (an empty workout too), otherwise the new ones wait at the end, folded;
+   *  - somebody else moves to the first only when nothing is in progress for them.
+   *  Requests go one by one (the database takes one writer at a time); if one fails, what
+   *  went in stays and AddExercisesError says which. */
+  async function addExercises(names: string[], alsoFor: number[]) {
+    const others = alsoFor.filter(id => id !== sid)
+    const moves: Record<number, boolean> = {
+      [sid]: names.length === 1 || !hasSetsToDoAnywhere(sid),
+      ...Object.fromEntries(others.map(id => [id, !hasActiveExercise(id)])),
+    }
+    const first: Record<number, string> = {}
+    const added: string[] = []
     try {
-      for (const target of targets) {  // one by one: the database takes one writer at a time
-        const moves = target === sid || !hasActiveExercise(target)
-        const updated = await api.post<LiveSession>(`/api/live/sessions/${target}/exercises`, { exercise: name })
-        applySession(updated)
-        const added = updated.exercises.find(e => e.exercise === cleaned)?.exercise
-          ?? updated.exercises[updated.exercises.length - 1]?.exercise
-        if (moves && added) {
-          setView(target, v => ({ current: added, expanded: v.expanded.includes(added) ? v.expanded : [...v.expanded, added] }))
+      for (const name of names) {
+        const cleaned = name.split(/\s+/).filter(Boolean).join(' ')
+        for (const target of [sid, ...others]) {
+          const updated = await api.post<LiveSession>(`/api/live/sessions/${target}/exercises`, { exercise: name })
+          applySession(updated)
+          const addedName = updated.exercises.find(e => e.exercise === cleaned)?.exercise
+            ?? updated.exercises[updated.exercises.length - 1]?.exercise
+          if (addedName && !(target in first)) first[target] = addedName
         }
+        added.push(name)
       }
+    } catch (e) {
+      throw new AddExercisesError(added, e instanceof Error ? e.message : 'Ошибка')
     } finally {
+      for (const [target, name] of Object.entries(first)) {
+        const id = Number(target)
+        if (moves[id]) setView(id, v => ({ current: name, expanded: v.expanded.includes(name) ? v.expanded : [...v.expanded, name] }))
+      }
       resetEditor()
     }
     setSheet(null)
@@ -738,7 +762,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
           others={live.sessions
             .filter(s => s.session_id !== sid)
             .map(s => ({ sessionId: s.session_id, label: s.user.id === meId ? 'я' : s.user.first_name }))}
-          onPick={addExercise}
+          onAdd={addExercises}
           onClose={() => setSheet(null)}
           onDictionaryChange={setDictionary}
         />
