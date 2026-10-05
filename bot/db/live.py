@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from bot.db.models import SessionExercise, WorkoutSession, WorkoutSet, WorkoutTemplate
+from bot.db.models import KIND_STRENGTH, SessionExercise, WorkoutSession, WorkoutSet, WorkoutTemplate
 from bot.db.queries import FINISHED, load_session
 from bot.timefmt import moscow_date
 
@@ -95,6 +95,25 @@ async def start_live(
     return list(result.scalars().all())
 
 
+async def record_note_workout(
+    session: AsyncSession, creator_id: int, participants: list[int], kind: str, notes: str
+) -> list[WorkoutSession]:
+    """Boxing or another workout written as a note: one finished session per participant,
+    no sets, the text in notes, a shared joint_id when several people trained together."""
+    joint_id = str(uuid.uuid4()) if len(participants) > 1 else None
+    now = datetime.utcnow()
+    created = [
+        WorkoutSession(
+            user_id=user_id, started_at=now, finished_at=now, notes=notes, kind=kind,
+            joint_id=joint_id, created_by=creator_id, sets=[], exercise_list=[],
+        )
+        for user_id in participants
+    ]
+    session.add_all(created)
+    await session.flush()
+    return created
+
+
 def add_exercise(ws: WorkoutSession, name: str) -> SessionExercise:
     """Append the exercise to the session's list (no-op if it is already there)."""
     for se in ws.exercise_list:
@@ -120,6 +139,33 @@ def reorder_exercises(ws: WorkoutSession, names: list[str]) -> None:
     ws.exercise_list[:] = [listed[n] for n in names]
     for order, name in enumerate(names, start=1):
         listed[name].order = order
+
+
+def remove_exercise(ws: WorkoutSession, name: str) -> int:
+    """«Убрать упражнение», confirmed in the app: the exercise goes together with its
+    recorded sets. Returns how many sets went; KeyError if it is not in the session."""
+    se = next((e for e in ws.exercise_list if e.exercise == name), None)
+    if se is None:
+        raise KeyError(name)
+    sets = [s for s in ws.sets if s.exercise == name]
+    ws.exercise_list.remove(se)
+    for s in sets:
+        ws.sets.remove(s)
+    for order, rest in enumerate(sorted(ws.exercise_list, key=lambda e: (e.order, e.id or 0)), start=1):
+        rest.order = order
+    return len(sets)
+
+
+async def delete_unfinished(session: AsyncSession, sessions: list[WorkoutSession]) -> list[int]:
+    """«Удалить тренировку»: the sessions go with their sets and exercise lists, as if the
+    workout had never been started. A finished session is never deleted here."""
+    deleted = []
+    for ws in sessions:
+        if ws.finished_at is None:
+            deleted.append(ws.id)
+            await session.delete(ws)
+    await session.flush()
+    return deleted
 
 
 async def record_set(session: AsyncSession, ws: WorkoutSession, values: dict) -> tuple[WorkoutSet, bool]:
@@ -184,11 +230,12 @@ async def last_sets(session: AsyncSession, user_id: int, exercise: str) -> dict 
 
 
 async def finish(session: AsyncSession, sessions: list[WorkoutSession]) -> tuple[list[int], list[int]]:
-    """Finish the sessions; ones without a single set are deleted. Returns (finished, deleted) ids."""
+    """Finish the sessions; strength ones without a single set are deleted (a note workout
+    such as boxing has no sets by design). Returns (finished, deleted) ids."""
     now = datetime.utcnow()
     finished, deleted = [], []
     for ws in sessions:
-        if ws.sets:
+        if ws.sets or ws.kind != KIND_STRENGTH:
             ws.finished_at = now
             finished.append(ws.id)
         else:

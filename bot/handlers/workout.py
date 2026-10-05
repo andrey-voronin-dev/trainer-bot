@@ -1,9 +1,9 @@
-from aiogram import F, Router
+from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from bot.config import settings
-from bot.keyboards.reply import BTN_NEW_WORKOUT
+from bot.keyboards.reply import BTN_NEW_WORKOUT, menu_button
 
 router = Router()
 
@@ -13,11 +13,11 @@ OPEN_APP_TEXT = "Открой приложение кнопкой меню вн�
 def open_workout_kb() -> InlineKeyboardMarkup | None:
     if not settings.webapp_url:
         return None
-    button = InlineKeyboardButton(text="💪 Открыть тренировку", web_app=WebAppInfo(url=settings.webapp_url))
+    button = InlineKeyboardButton(text="Открыть тренировку", web_app=WebAppInfo(url=settings.webapp_url))
     return InlineKeyboardMarkup(inline_keyboard=[[button]])
 
 
-@router.message(F.text == BTN_NEW_WORKOUT)
+@router.message(menu_button(BTN_NEW_WORKOUT))
 @router.message(Command("newworkout"))
 async def open_workout(message: Message) -> None:
     """Workouts are logged set by set in the Mini App; the chat only opens it."""

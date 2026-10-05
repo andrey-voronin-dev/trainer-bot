@@ -71,7 +71,7 @@ async def test_old_database_gets_new_columns_and_keeps_data(old_db):
     await init_db()
 
     assert "favorite_exercises" in await _columns("users")
-    assert {"joint_id", "created_by"} <= await _columns("workout_sessions")
+    assert {"joint_id", "created_by", "kind"} <= await _columns("workout_sessions")
     assert {"status", "reminder_24h_sent", "reminder_1h_sent"} <= await _columns("bookings")
     async with engine.connect() as conn:
         tables = await conn.run_sync(lambda c: set(inspect(c).get_table_names()))
@@ -81,7 +81,9 @@ async def test_old_database_gets_new_columns_and_keeps_data(old_db):
 
     # Old rows are intact and got the model defaults.
     assert await _rows("SELECT id, first_name, favorite_exercises FROM users") == [(1, "Старый", None)]
-    assert await _rows("SELECT id, notes, joint_id, created_by FROM workout_sessions") == [(1, "Ноги", None, None)]
+    assert await _rows("SELECT id, notes, joint_id, created_by, kind FROM workout_sessions") == [
+        (1, "Ноги", None, None, "strength"),
+    ]
     assert await _rows("SELECT status, reminder_24h_sent, reminder_1h_sent FROM bookings") == [("active", 0, 0)]
     assert await _rows("SELECT weight_kg FROM bodyweight_entries") == [(82.5,)]
 

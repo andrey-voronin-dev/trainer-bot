@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
-import type { AdminUser, LiveWorkout, SessionsListResponse, WorkoutSession, WorkoutTemplate } from '../../api/types'
+import type { LiveWorkout, SessionsListResponse, WorkoutKind, WorkoutSession, WorkoutTemplate } from '../../api/types'
+import { tg } from '../../lib/telegram'
 import { mskShortDate } from '../../lib/time'
+import ParticipantChips, { toggleParticipant, useOtherPeople } from './Participants'
 
 interface Props {
   me: { id: number; first_name: string }
   isTrainer: boolean
-  /** «Старт» on a template: no source step, the template is the source. */
+  /** «Старт» on a template: a strength workout from that template, no kind or source step. */
   presetTemplate?: WorkoutTemplate | null
   onStarted: (live: LiveWorkout) => void
+  /** Boxing or another workout written as text: saved finished at once. */
+  onNoteSaved: (sessions: WorkoutSession[]) => void
   onClose: () => void
 }
 
 type Source = { session_id: number } | { template_id: number } | null
+type Step = 'who' | 'kind' | 'source'
 
 interface PersonSessions {
   userId: number
@@ -21,13 +26,23 @@ interface PersonSessions {
 }
 
 const LAST_SESSIONS = 5
+const FETCHED = 10  // boxing and other note workouts are skipped: they have no exercises to repeat
 
-/** Start of a workout: 1. who trains (other people only for the trainer), 2. what to
- *  start from — a previous workout, a template, or nothing. */
-export default function LiveStart({ me, isTrainer, presetTemplate = null, onStarted, onClose }: Props) {
-  const [step, setStep] = useState<'who' | 'source'>(isTrainer ? 'who' : 'source')
-  const [people, setPeople] = useState<AdminUser[]>([])
+const KINDS: { kind: WorkoutKind; label: string }[] = [
+  { kind: 'strength', label: 'Силовая' },
+  { kind: 'boxing', label: 'Бокс' },
+  { kind: 'other', label: 'Другое' },
+]
+
+/** Start of a workout: 1. who trains (other people only for the trainer); 2. what kind —
+ *  strength goes on to 3. what to start from (a previous workout, a template, nothing),
+ *  boxing or other is a text saved at once. */
+export default function LiveStart({ me, isTrainer, presetTemplate = null, onStarted, onNoteSaved, onClose }: Props) {
+  const [step, setStep] = useState<Step>(isTrainer ? 'who' : 'kind')
+  const people = useOtherPeople(isTrainer, me.id)
   const [chosen, setChosen] = useState<number[]>([me.id])
+  const [kind, setKind] = useState<WorkoutKind>('strength')
+  const [notes, setNotes] = useState('')
   const [previous, setPrevious] = useState<PersonSessions[] | null>(null)
   const [templates, setTemplates] = useState<WorkoutTemplate[]>([])
   const [busy, setBusy] = useState(false)
@@ -37,9 +52,7 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
 
   const autoStarted = useRef(false)
   useEffect(() => {
-    if (isTrainer) {
-      api.get<AdminUser[]>('/api/admin/users').then(users => setPeople(users.filter(u => u.id !== me.id))).catch(() => {})
-    } else if (presetTemplate && !autoStarted.current) {
+    if (!isTrainer && presetTemplate && !autoStarted.current) {
       autoStarted.current = true  // effects run twice in development (StrictMode)
       start({ template_id: presetTemplate.id })
     }
@@ -50,20 +63,13 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
     api.get<WorkoutTemplate[]>('/api/templates').then(setTemplates).catch(() => {})
     Promise.all(chosen.map(async id => {
       const url = id === me.id
-        ? `/api/sessions?limit=${LAST_SESSIONS}&offset=0`
-        : `/api/admin/clients/${id}/sessions?limit=${LAST_SESSIONS}&offset=0`
+        ? `/api/sessions?limit=${FETCHED}&offset=0`
+        : `/api/admin/clients/${id}/sessions?limit=${FETCHED}&offset=0`
       const data = await api.get<SessionsListResponse>(url).catch(() => ({ sessions: [], has_more: false }))
-      return { userId: id, name: nameOf(id), sessions: data.sessions }
+      const strength = data.sessions.filter(s => (s.kind ?? 'strength') === 'strength')
+      return { userId: id, name: nameOf(id), sessions: strength.slice(0, LAST_SESSIONS) }
     })).then(setPrevious)
   }, [step])
-
-  function toggle(id: number) {
-    setChosen(prev => {
-      if (!prev.includes(id)) return [...prev, id]
-      const next = prev.filter(x => x !== id)
-      return next.length > 0 ? next : prev  // somebody has to train
-    })
-  }
 
   async function start(source: Source) {
     setBusy(true)
@@ -83,20 +89,34 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
     }
   }
 
-  function next() {
+  async function saveNote() {
+    setBusy(true)
+    setError('')
+    try {
+      const saved = await api.post<WorkoutSession[]>('/api/sessions/note', { participants: chosen, kind, notes: notes.trim() })
+      tg?.HapticFeedback?.notificationOccurred('success')
+      onNoteSaved(saved)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Ошибка')
+      setBusy(false)
+    }
+  }
+
+  function afterWho() {
     if (presetTemplate) start({ template_id: presetTemplate.id })
-    else setStep('source')
+    else setStep('kind')
+  }
+
+  function back() {
+    if (step === 'source') setStep('kind')
+    else if (step === 'kind' && isTrainer) setStep('who')
+    else onClose()
   }
 
   return (
     <div className="live live--start">
       <header className="live__top">
-        <button
-          type="button"
-          className="live-icon-btn"
-          aria-label="Назад"
-          onClick={() => (step === 'source' && isTrainer && !presetTemplate ? setStep('who') : onClose())}
-        >‹</button>
+        <button type="button" className="live-icon-btn" aria-label="Назад" onClick={back}>‹</button>
         <div className="live__title"><strong>Новая тренировка</strong></div>
       </header>
 
@@ -105,28 +125,58 @@ export default function LiveStart({ me, isTrainer, presetTemplate = null, onStar
       {step === 'who' && (
         <section className="live-start">
           <h2>Кто тренируется</h2>
-          <div className="live-chips live-chips--people">
-            {[{ id: me.id, first_name: 'Я' }, ...people].map(p => (
-              <button
-                key={p.id}
-                type="button"
-                className={`live-chip-btn live-chip-btn--big${chosen.includes(p.id) ? ' is-on' : ''}`}
-                aria-pressed={chosen.includes(p.id)}
-                onClick={() => toggle(p.id)}
-              >{p.first_name}</button>
-            ))}
-          </div>
-          <button type="button" className="btn btn-primary live-big" disabled={busy} onClick={next}>
+          <ParticipantChips meId={me.id} people={people} chosen={chosen} onToggle={id => setChosen(prev => toggleParticipant(prev, id))} />
+          <button type="button" className="btn btn-primary live-big" disabled={busy} onClick={afterWho}>
             {presetTemplate ? `Начать «${presetTemplate.name}»` : 'Дальше'}
           </button>
         </section>
       )}
 
-      {step === 'source' && presetTemplate && !isTrainer && (
+      {step === 'kind' && presetTemplate && !isTrainer && (
         <p className="hint live-start">Начинаю «{presetTemplate.name}»…</p>
       )}
 
-      {step === 'source' && !(presetTemplate && !isTrainer) && (
+      {step === 'kind' && !(presetTemplate && !isTrainer) && (
+        <section className="live-start">
+          <h2>Что за тренировка</h2>
+          <div className="live-kinds live-kinds--three" role="radiogroup" aria-label="Вид тренировки">
+            {KINDS.map(k => (
+              <button
+                key={k.kind}
+                type="button"
+                role="radio"
+                aria-checked={kind === k.kind}
+                className={`live-kind${kind === k.kind ? ' is-on' : ''}`}
+                onClick={() => setKind(k.kind)}
+              >{k.label}</button>
+            ))}
+          </div>
+
+          {kind === 'strength' ? (
+            <button type="button" className="btn btn-primary live-big" disabled={busy} onClick={() => setStep('source')}>
+              Дальше
+            </button>
+          ) : (
+            <>
+              <label className="live-start__sub" htmlFor="note-workout-text">Что делали</label>
+              <textarea
+                id="note-workout-text"
+                className="form-input live-note-input"
+                placeholder={kind === 'boxing' ? '3 раунда на мешке, 2 раунда спарринг…' : 'Йога 40 минут, бег 5 км…'}
+                value={notes}
+                maxLength={512}
+                rows={5}
+                onChange={e => setNotes(e.target.value)}
+              />
+              <button type="button" className="btn btn-primary live-big" disabled={busy || !notes.trim()} onClick={saveNote}>
+                {busy ? 'Сохраняю…' : 'Сохранить'}
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      {step === 'source' && (
         <section className="live-start">
           <h2>С чего начать</h2>
 

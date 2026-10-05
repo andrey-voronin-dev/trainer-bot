@@ -42,7 +42,7 @@ async def test_stats_and_records_escape_exercise_names(harness, session_factory)
     assert_telegram_html(records_reply)
     assert escape(EVIL) in records_reply
     markup = next(r.reply_markup for r in requests if isinstance(getattr(r, "reply_markup", None), InlineKeyboardMarkup))
-    assert markup.inline_keyboard[0][0].text == f"📈 {EVIL}"  # button labels are plain text, not HTML
+    assert markup.inline_keyboard[0][0].text == EVIL  # button labels are plain text, not HTML
 
 
 async def test_admin_stats_escapes_user_names(harness):

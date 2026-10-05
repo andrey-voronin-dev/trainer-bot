@@ -68,7 +68,17 @@ describe('Home: workout in progress', () => {
     mockAthlete()
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Дальше' }))  // «Силовая» is chosen by default
     expect(await screen.findByRole('button', { name: 'С нуля' })).toBeTruthy()
+  })
+
+  it('boxing is a kind inside «Начать», no separate button', async () => {
+    mockAthlete()
+    render(<Home />)
+    fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
+    fireEvent.click(await screen.findByRole('radio', { name: 'Бокс' }))
+    expect(screen.queryByRole('button', { name: /Записать бокс/ })).toBeNull()
+    expect(screen.getByLabelText('Что делали')).toBeTruthy()
   })
 
   it('offers to continue a running workout with its start time (Moscow) and opens it', async () => {
@@ -84,6 +94,7 @@ describe('Home: workout in progress', () => {
     })
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: /Продолжить \(начата 18:32\)/ }))
-    expect(await screen.findByRole('heading', { name: 'Присед' })).toBeTruthy()
+    const squat = await screen.findByRole('button', { name: /^Присед/ })
+    expect(squat.getAttribute('aria-expanded')).toBe('true')
   })
 })

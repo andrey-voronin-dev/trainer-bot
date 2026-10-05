@@ -10,11 +10,12 @@ import type {
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
+import { PencilIcon, PlayIcon } from '../components/Icons'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
-import { sessionVolume } from '../lib/sets'
+import { isNoteWorkout, noteWorkoutText, sessionVolume } from '../lib/sets'
 import { confirmAction, tg } from '../lib/telegram'
 import { mskTime } from '../lib/time'
 
@@ -341,6 +342,16 @@ export default function Home() {
 
   async function workoutFinished() {
     setLive(null)
+    await workoutSaved()
+  }
+
+  /** «Удалить тренировку»: back to the start, as if it had never begun. */
+  function workoutDeleted() {
+    setLive(null)
+    setLiveView(null)
+  }
+
+  async function workoutSaved() {
     setLiveView(null)
     setWeekOffset(0)
     setSelectedBarDay(null)
@@ -538,11 +549,18 @@ export default function Home() {
           isTrainer={user.is_admin}
           presetTemplate={presetTemplate}
           onStarted={started => { setLive(started); setLiveView('live') }}
+          onNoteSaved={workoutSaved}
           onClose={closeWorkout}
         />
       )}
       {liveView === 'live' && live && user && (
-        <LiveWorkout initial={live} meId={user.id} onClose={closeWorkout} onFinished={workoutFinished} />
+        <LiveWorkout
+          initial={live}
+          meId={user.id}
+          onClose={closeWorkout}
+          onFinished={workoutFinished}
+          onDeleted={workoutDeleted}
+        />
       )}
 
       {templatePanel && (
@@ -656,7 +674,7 @@ export default function Home() {
             </div>
 
             <button className={`live-cta${live ? ' live-cta--running' : ''}`} onClick={() => openWorkout()}>
-              <span className="live-cta__icon" aria-hidden="true">{live ? '▶' : '+'}</span>
+              <span className="live-cta__icon" aria-hidden="true">{live ? <PlayIcon size={18} /> : '+'}</span>
               <span className="live-cta__text">
                 {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
               </span>
@@ -771,8 +789,12 @@ export default function Home() {
                 <div className="idle-stat">
                   <span>Последняя</span>
                   <strong style={{ fontSize: 12, lineHeight: 1.3 }}>
-                    {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
-                    <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString()} кг</em>
+                    {isNoteWorkout(sessions[0]) ? noteWorkoutText(sessions[0]) : (
+                      <>
+                        {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
+                        <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString()} кг</em>
+                      </>
+                    )}
                   </strong>
                 </div>
               )}
@@ -807,7 +829,7 @@ export default function Home() {
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <button className="btn btn-primary btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={() => openWorkout(t)}>Старт</button>
-                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => openEditTemplate(t)}>✏</button>
+                      <button className="btn btn-ghost btn-sm icon-btn" aria-label="Изменить" onClick={() => openEditTemplate(t)}><PencilIcon size={16} /></button>
                       <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => deleteTemplate(t)}>✕</button>
                     </div>
                   </div>

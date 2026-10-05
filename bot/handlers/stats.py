@@ -15,16 +15,18 @@ from bot.keyboards.inline import (
     history_pagination_kb,
     stats_menu_kb,
 )
-from bot.keyboards.reply import BTN_HISTORY, BTN_STATS
+from bot.keyboards.reply import BTN_HISTORY, BTN_STATS, menu_button
 from bot.setfmt import format_sets
 from bot.timefmt import format_date_msk, to_msk
 
 router = Router()
 
 PAGE_SIZE = 5
+# How a workout recorded as a note (no sets) is titled in the history.
+NOTE_KIND_TITLES = {"boxing": "Бокс", "other": "Другое"}
 
 
-@router.message(F.text == BTN_STATS)
+@router.message(menu_button(BTN_STATS))
 @router.message(Command("stats"))
 async def cmd_stats(message: Message, session: AsyncSession) -> None:
     uid = message.from_user.id
@@ -40,7 +42,7 @@ async def cmd_stats(message: Message, session: AsyncSession) -> None:
     bw_line = f"{bw_list[0].weight_kg} кг" if bw_list else "Не записан"
 
     text = (
-        "📊 <b>Твоя статистика</b>\n\n"
+        "<b>Твоя статистика</b>\n\n"
         f"Всего тренировок: <b>{total}</b>\n"
         f"Последний вес тела: <b>{bw_line}</b>\n\n"
         f"Топ рекорды (макс. вес):\n{pr_lines}"
@@ -48,7 +50,7 @@ async def cmd_stats(message: Message, session: AsyncSession) -> None:
     await message.answer(text, reply_markup=stats_menu_kb())
 
 
-@router.message(F.text == BTN_HISTORY)
+@router.message(menu_button(BTN_HISTORY))
 @router.message(Command("history"))
 async def cmd_history(message: Message, session: AsyncSession) -> None:
     await _send_history_page(message, session, page=0, edit=False)
@@ -72,7 +74,7 @@ async def cb_bodyweight_trend(callback: CallbackQuery, session: AsyncSession) ->
     if len(entries) < 2:
         e = entries[0]
         await callback.message.answer(
-            f"📈 <b>Вес тела</b>\n\nПока только одна запись: "
+            f"<b>Вес тела</b>\n\nПока только одна запись: "
             f"{format_date_msk(e.logged_at)} — {e.weight_kg} кг.\n"
             "Добавь ещё пару — построю график."
         )
@@ -81,7 +83,7 @@ async def cb_bodyweight_trend(callback: CallbackQuery, session: AsyncSession) ->
     png = charts.render_bodyweight([(to_msk(e.logged_at), e.weight_kg) for e in entries])
     await callback.message.answer_photo(
         BufferedInputFile(png, "bodyweight.png"),
-        caption="📈 Динамика веса тела",
+        caption="Динамика веса тела",
     )
     await callback.answer()
 
@@ -98,7 +100,7 @@ async def cb_exercise_prs(callback: CallbackQuery, session: AsyncSession) -> Non
     )
     kb = exercise_chart_kb([r["name"] for r in prs[:8]])
     await callback.message.answer(
-        f"🔍 <b>Рекорды по упражнениям:</b>\n\n{lines}\n\n"
+        f"<b>Рекорды по упражнениям:</b>\n\n{lines}\n\n"
         "Нажми на упражнение, чтобы увидеть график прогресса:",
         reply_markup=kb,
     )
@@ -124,7 +126,7 @@ async def cb_exercise_chart(
     if len(rows) < 2:
         d, w = rows[0]
         await callback.message.answer(
-            f"🏋️ <b>{escape(name)}</b>\n\nПока только одна тренировка: "
+            f"<b>{escape(name)}</b>\n\nПока только одна тренировка: "
             f"{format_date_msk(d)} — {w} кг.\n"
             "Сделай ещё — построю график."
         )
@@ -133,7 +135,7 @@ async def cb_exercise_chart(
     png = charts.render_exercise_progress(name, [(to_msk(d), w) for d, w in rows])
     await callback.message.answer_photo(
         BufferedInputFile(png, "progress.png"),
-        caption=f"🏋️ Прогресс: {escape(name)}",
+        caption=f"Прогресс: {escape(name)}",
     )
     await callback.answer()
 
@@ -155,6 +157,9 @@ async def _send_history_page(
         lines = []
         for i, ws in enumerate(sessions, start=page * PAGE_SIZE + 1):
             date_str = format_date_msk(ws.started_at)
+            if ws.kind in NOTE_KIND_TITLES:  # boxing and the like: just the text
+                lines.append(f"{i}. {date_str} — {NOTE_KIND_TITLES[ws.kind]} — {escape(ws.notes or '')}")
+                continue
             title = f'"{escape(ws.notes)}"' if ws.notes else f"#{ws.id}"
             by_exercise: dict[str, list] = {}
             for s in queries.ordered_sets(ws):
@@ -165,7 +170,7 @@ async def _send_history_page(
             ex_block = f"\n{ex_lines}" if ex_lines else ""
             lines.append(f"{i}. {date_str} — {title} ({len(by_exercise)} упр.){ex_block}")
 
-        text = "📋 <b>История тренировок:</b>\n\n" + "\n\n".join(lines)
+        text = "<b>История тренировок:</b>\n\n" + "\n\n".join(lines)
 
     if edit:
         await message.edit_text(text, reply_markup=kb)
