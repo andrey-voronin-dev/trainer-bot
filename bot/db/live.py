@@ -2,6 +2,7 @@
 finished_at NULL, sharing joint_id when several people train together. The state
 lives only in the database, so a closed Mini App or a restart loses nothing."""
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import or_, select
@@ -56,35 +57,46 @@ async def live_group(session: AsyncSession, user_id: int) -> list[WorkoutSession
     return list(result.scalars().all())
 
 
-async def exercises_from_session(session: AsyncSession, session_id: int) -> tuple[int, list[str]] | None:
-    """(owner id, exercise names in order) of a previous session."""
+@dataclass
+class Source:
+    """What a participant starts from: the exercises in order and the plan they belong to."""
+    owner_id: int
+    exercises: list[str]
+    plan_id: int | None
+
+
+async def source_from_session(session: AsyncSession, session_id: int) -> Source | None:
+    """A previous workout: its exercises, and its plan if it was started from one."""
     ws = await load_session(session, session_id)
     if ws is None:
         return None
-    return ws.user_id, [se.exercise for se in ws.exercise_list]
+    return Source(ws.user_id, [se.exercise for se in ws.exercise_list], ws.plan_id)
 
 
-async def exercises_from_template(session: AsyncSession, template_id: int) -> tuple[int, list[str]] | None:
+async def source_from_plan(session: AsyncSession, plan_id: int) -> Source | None:
     result = await session.execute(
-        select(WorkoutTemplate).where(WorkoutTemplate.id == template_id).options(selectinload(WorkoutTemplate.exercises))
+        select(WorkoutTemplate).where(WorkoutTemplate.id == plan_id).options(selectinload(WorkoutTemplate.exercises))
     )
-    tmpl = result.scalar_one_or_none()
-    if tmpl is None:
+    plan = result.scalar_one_or_none()
+    if plan is None:
         return None
-    return tmpl.user_id, [ex.name for ex in tmpl.exercises]
+    return Source(plan.user_id, [ex.name for ex in plan.exercises], plan.id)
 
 
 async def start_live(
-    session: AsyncSession, creator_id: int, participants: list[int], exercises: list[str]
+    session: AsyncSession, creator_id: int, participants: list[int], sources: dict[int, Source]
 ) -> list[WorkoutSession]:
-    """One unfinished session per participant, each with its own copy of the exercise list."""
-    names = list(dict.fromkeys(exercises))
+    """One unfinished session per participant with the exercise list and plan of their own
+    source; a participant without one starts with an empty list."""
     joint_id = str(uuid.uuid4()) if len(participants) > 1 else None
     now = datetime.utcnow()
     created = []
     for user_id in participants:
+        source = sources.get(user_id)
+        names = list(dict.fromkeys(source.exercises)) if source else []
         ws = WorkoutSession(
             user_id=user_id, started_at=now, finished_at=None, joint_id=joint_id, created_by=creator_id,
+            plan_id=source.plan_id if source else None,
             sets=[], exercise_list=[SessionExercise(exercise=name, order=i) for i, name in enumerate(names, start=1)],
         )
         session.add(ws)

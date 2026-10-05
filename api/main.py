@@ -12,6 +12,7 @@ from api.routes.bodyweight import router as bodyweight_router
 from api.routes.bookings import router as bookings_router
 from api.routes.exercises import router as exercises_router
 from api.routes.live import router as live_router
+from api.routes.plans import router as plans_router
 from api.routes.sessions import router as sessions_router
 from api.routes.stats import router as stats_router
 from api.routes.templates import router as templates_router
@@ -42,6 +43,7 @@ app.include_router(templates_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(exercises_router, prefix="/api")
 app.include_router(live_router, prefix="/api")
+app.include_router(plans_router, prefix="/api")
 
 # Serve built React app if present (production / Docker)
 _static_dir = os.path.join(os.path.dirname(__file__), "static")

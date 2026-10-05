@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class WorkoutSetSchema(BaseModel):
@@ -262,12 +262,22 @@ class CustomExerciseRequest(BaseModel):
 
 class LiveSource(BaseModel):
     session_id: int | None = None
-    template_id: int | None = None
+    template_id: int | None = None  # a plan (plans are stored as templates)
+
+
+class ParticipantSource(BaseModel):
+    """What one participant starts from: a plan, a previous workout, or nothing (both null)."""
+    user_id: int
+    plan_id: int | None = None
+    session_id: int | None = None
 
 
 class StartLiveRequest(BaseModel):
     participants: list[int] = []  # Telegram ids; empty = only me
-    source: LiveSource | None = None  # previous session or template; None = empty list
+    # Each participant's own source; participants left out start with an empty list.
+    sources: list[ParticipantSource] | None = None
+    # Older form, one source for everyone; None = empty list. Not together with `sources`.
+    source: LiveSource | None = None
 
 
 class LiveExerciseRequest(BaseModel):
@@ -368,3 +378,27 @@ class ExportRequest(BaseModel):
 class ExportResponse(BaseModel):
     filename: str
     sent_to: int
+
+
+# --- Plans ---
+
+PlanName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+PlanExercise = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
+class PlanRequest(BaseModel):
+    name: PlanName
+    exercises: list[PlanExercise] = Field(min_length=1, max_length=50)  # in order
+
+
+class NewPlanRequest(PlanRequest):
+    user_id: int | None = None  # whose plan; another person's only for the trainer
+
+
+class PlanSchema(BaseModel):
+    id: int
+    user_id: int
+    name: str
+    created_at: datetime
+    exercises: list[str]
+    last_done: str | None  # Moscow date of the last finished strength workout by the plan
