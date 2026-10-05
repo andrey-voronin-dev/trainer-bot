@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LastSets, LiveExercise, LiveSession, LiveWorkout as Live } from '../../api/types'
 import { answerConfirm, bodiesOf, mockApi, requests, type MockRequest, type Route } from '../../test/mockApi'
 import LiveWorkout from './LiveWorkout'
@@ -779,5 +779,163 @@ describe('Several exercises at once: a plan in one window', () => {
 
     expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull()
     expect(requests(fetchMock).filter(r => r.startsWith('POST'))).toEqual([])
+  })
+})
+
+describe('Moving exercises by the handle', () => {
+  const BENCH = 'Жим лёжа'
+  afterEach(() => vi.restoreAllMocks())
+  const three = () => me([exercise(CURL, { order: 1 }), exercise(SQUAT, { order: 2 }), exercise(BENCH, { order: 3 })])
+
+  /** jsdom lays nothing out: every exercise is 60 px tall with 8 px between them, from y = 100. */
+  function layOut() {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const i = this.classList.contains('ex') ? [...this.parentElement!.children].indexOf(this) : -1
+      const top = i >= 0 ? 100 + i * 68 : 0
+      const height = i >= 0 ? 60 : 0
+      return { top, bottom: top + height, height, left: 0, right: 360, width: 360, x: 0, y: top, toJSON: () => ({}) } as DOMRect
+    })
+  }
+
+  const names = () => [...document.querySelectorAll('.ex__name')].map(n => n.textContent)
+  const section = (name: string) => header(name).closest('section')!
+  const handle = (name: string) => within(section(name)).getByRole('button', { name: 'Переместить упражнение' })
+  /** The answer to PUT …/exercises: the session in the order sent. */
+  const reordered = (base: LiveSession) => ({ body }: MockRequest): LiveSession => ({
+    ...base, exercises: (body as string[]).map((n, i) => ({ ...base.exercises.find(e => e.exercise === n)!, order: i + 1 })),
+  })
+
+  function dragBy(name: string, dy: number) {
+    const from = 130 + names().indexOf(name) * 68
+    fireEvent.pointerDown(handle(name), { pointerId: 7, clientY: from, button: 0 })
+    fireEvent.pointerMove(handle(name), { pointerId: 7, clientY: from + dy })
+  }
+  const drop = (name: string) => fireEvent.pointerUp(handle(name), { pointerId: 7 })
+
+  it('every exercise has a handle on the right of its header, folded or not', () => {
+    setup(workout(three()))
+    for (const name of [CURL, SQUAT, BENCH]) {
+      const buttons = within(section(name).querySelector('.ex__head') as HTMLElement).getAllByRole('button')
+      expect(buttons[buttons.length - 1].getAttribute('aria-label')).toBe('Переместить упражнение')
+      expect(handle(name).tagName).toBe('BUTTON')
+      expect(handle(name).querySelector('svg')).toBeTruthy()
+    }
+    expect(isOpen(CURL)).toBe(true)  // the bin stays on the unfolded one, left of the handle
+    expect(within(section(CURL)).getByRole('button', { name: 'Убрать упражнение' })).toBeTruthy()
+  })
+
+  it('dragging moves the exercise; one PUT with the whole order when let go; nothing else is reset', async () => {
+    const { fetchMock } = setup(workout(three()), { 'PUT /api/live/sessions/41/exercises': reordered(three()) })
+    layOut()
+    check(1)
+    await waitFor(() => expect(activeIndex()).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))  // typed in the dock, not recorded
+    expect(rowTexts(CURL)).toEqual(['12 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10'])
+
+    dragBy(CURL, 150)  // past the middles of the two below
+    expect(section(CURL).style.transform).toBe('translateY(150px)')
+    expect(section(SQUAT).style.transform).toBe('translateY(-68px)')  // the others step aside
+    expect(requests(fetchMock)).not.toContain('PUT /api/live/sessions/41/exercises')  // not while dragging
+    drop(CURL)
+
+    expect(names()).toEqual([SQUAT, BENCH, CURL])  // on the screen at once
+    expect(section(CURL).style.transform).toBe('')
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toEqual([[SQUAT, BENCH, CURL]]))
+    expect(heading()).toBe(CURL)  // still the current exercise
+    expect(activeIndex()).toBe(1)  // and the same active row
+    expect(rowTexts(CURL)).toEqual(['12 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10'])
+    expect((screen.getByLabelText('Вес, кг') as HTMLInputElement).value).toBe('14,5')
+    expect([isOpen(CURL), isOpen(SQUAT), isOpen(BENCH)]).toEqual([true, false, false])
+  })
+
+  it('an exercise with recorded sets moves up as well', async () => {
+    const withSets = me([
+      exercise(SQUAT, { order: 1 }), exercise(CURL, { order: 2 }), exercise(BENCH, { order: 3 }),
+    ])
+    const { fetchMock } = setup(workout(withSets), { 'PUT /api/live/sessions/41/exercises': reordered(withSets) })
+    layOut()
+    check(1)  // a set of Присед
+    await waitFor(() => expect(within(rows(SQUAT)[0]).getByLabelText('записан')).toBeTruthy())
+
+    dragBy(SQUAT, 80)
+    drop(SQUAT)
+
+    expect(names()).toEqual([CURL, SQUAT, BENCH])
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toEqual([[CURL, SQUAT, BENCH]]))
+    expect(within(rows(SQUAT)[0]).getByLabelText('записан')).toBeTruthy()
+  })
+
+  it('an error puts the order back and says so', async () => {
+    setup(workout(three()), { 'PUT /api/live/sessions/41/exercises': () => new Response('db locked', { status: 500 }) })
+    layOut()
+
+    dragBy(BENCH, -140)
+    drop(BENCH)
+    expect(names()).toEqual([BENCH, CURL, SQUAT])
+
+    expect((await screen.findByRole('alert')).textContent).toMatch(/^Порядок не сохранился, вернул как было/)
+    expect(names()).toEqual([CURL, SQUAT, BENCH])
+    expect(heading()).toBe(CURL)
+  })
+
+  it('a drag that ends where it started, or is cancelled, sends nothing', () => {
+    const { fetchMock } = setup(workout(three()))
+    layOut()
+
+    dragBy(SQUAT, 20)
+    drop(SQUAT)
+    dragBy(SQUAT, 150)
+    fireEvent.pointerCancel(handle(SQUAT), { pointerId: 7 })
+
+    expect(names()).toEqual([CURL, SQUAT, BENCH])
+    expect(requests(fetchMock)).not.toContain('PUT /api/live/sessions/41/exercises')
+  })
+
+  it('↑ and ↓ on the focused handle move the exercise by one place', async () => {
+    const { fetchMock } = setup(workout(three()), { 'PUT /api/live/sessions/41/exercises': reordered(three()) })
+
+    handle(SQUAT).focus()
+    fireEvent.keyDown(handle(SQUAT), { key: 'ArrowUp' })
+    expect(names()).toEqual([SQUAT, CURL, BENCH])
+    expect(document.activeElement).toBe(handle(SQUAT))
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toHaveLength(1))
+
+    fireEvent.keyDown(handle(SQUAT), { key: 'ArrowUp' })  // already first
+    fireEvent.keyDown(handle(CURL), { key: 'ArrowDown' })
+    fireEvent.keyDown(handle(CURL), { key: 'ArrowDown' })  // already last
+    expect(names()).toEqual([SQUAT, BENCH, CURL])
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toEqual([
+      [SQUAT, CURL, BENCH], [SQUAT, BENCH, CURL],
+    ]))
+    expect(screen.getByText(`${CURL}: 3 из 3`)).toBeTruthy()  // said to a screen reader
+  })
+
+  it('a tap on the header still folds and unfolds; the handle does neither', () => {
+    setup(workout(three()))
+
+    fireEvent.click(handle(CURL))
+    expect(isOpen(CURL)).toBe(true)
+    fireEvent.click(header(CURL))
+    expect(isOpen(CURL)).toBe(false)
+    fireEvent.click(handle(SQUAT))
+    expect(isOpen(SQUAT)).toBe(false)
+    fireEvent.click(header(SQUAT))
+    expect(isOpen(SQUAT)).toBe(true)
+  })
+
+  it('in a joint workout only the open tab is reordered', async () => {
+    const ivan = client([exercise(SQUAT, { order: 1 }), exercise(BENCH, { order: 2 })])
+    const { fetchMock } = setup(workout(three(), ivan), { 'PUT /api/live/sessions/42/exercises': reordered(ivan) })
+    layOut()
+    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
+
+    dragBy(BENCH, -80)
+    drop(BENCH)
+
+    expect(names()).toEqual([BENCH, SQUAT])
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/42/exercises')).toEqual([[BENCH, SQUAT]]))
+    expect(requests(fetchMock).filter(r => r.startsWith('PUT'))).toEqual(['PUT /api/live/sessions/42/exercises'])
+    fireEvent.click(screen.getByRole('button', { name: 'Я' }))
+    expect(names()).toEqual([CURL, SQUAT, BENCH])
   })
 })

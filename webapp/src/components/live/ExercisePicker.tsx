@@ -32,8 +32,8 @@ interface Props {
 
 /** «+ упражнение»: a plan for the workout in one go. A tap marks an exercise with its number
  *  in the order of taps (a second tap unmarks it); marks survive a new search; «Добавить N»
- *  adds them in that order — the app cannot reorder exercises, so the order of taps is the
- *  plan. Search by name and synonyms (case and ё/е do not matter); «Добавить новое» saves a
+ *  adds them in that order (the handle on the list moves them later). Search by name and
+ *  synonyms (case and ё/е do not matter); «Добавить новое» saves a
  *  name with its group to custom_exercises and marks it. In a joint workout «И <имя> тоже»
  *  adds the marked exercises to someone else as well; those boxes are off every time the
  *  window opens: people training together often do different exercises. */

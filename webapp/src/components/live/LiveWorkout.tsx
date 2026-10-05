@@ -12,11 +12,12 @@ import { plural } from '../../lib/plural'
 import { EFFORT_LABELS, formatNumber, formatSets } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
 import { dayMonth, mskShortDate } from '../../lib/time'
-import { ChevronIcon, TrashIcon } from '../Icons'
+import { ChevronIcon, GripIcon, TrashIcon } from '../Icons'
 import ExercisePicker, { AddExercisesError } from './ExercisePicker'
 import NumberField from './NumberField'
 import SetRow from './SetRow'
 import Sheet from './Sheet'
+import { useDragReorder } from './useDragReorder'
 
 interface Props {
   initial: Live
@@ -91,6 +92,15 @@ interface Undo {
   view: PersonView  // the list as it was before ✓ folded or unfolded anything
 }
 
+/** Moving exercises: the order is on the screen at once and goes to the server when the finger
+ *  is lifted. One request per person at a time; a move made meanwhile waits and only the last
+ *  one is sent. `confirmed` is the order the server has, to go back to on an error. */
+interface OrderSync {
+  inFlight: boolean
+  queued: string[] | null
+  confirmed: string[]
+}
+
 interface Selection {
   planKey: string
   rowKey: string
@@ -139,6 +149,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const orders = useRef(new Map<number, OrderSync>())
 
   useEffect(() => {
     api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
@@ -218,6 +229,67 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       : { current: name, expanded: [...v.expanded, name] }))
     if (open && selected?.planKey === planKey(sid, name)) resetEditor()
   }
+
+  // ── Order ───────────────────────────────────────────────────────────
+
+  /** The exercises of a session in this order on the screen; rows, marks and what is unfolded stay. */
+  function showOrder(sessionId: number, names: string[]) {
+    const current = liveRef.current
+    const next = {
+      ...current,
+      sessions: current.sessions.map(s => {
+        if (s.session_id !== sessionId) return s
+        const byName = new Map(s.exercises.map(e => [e.exercise, e]))
+        return { ...s, exercises: names.map((n, i) => ({ ...byName.get(n)!, order: i + 1 })) }
+      }),
+    }
+    liveRef.current = next
+    setLive(next)
+  }
+
+  /** A move of the open tab's list: on the screen now, to the server after; any exercise may
+   *  move, with recorded sets too. On an error the order the server has comes back. */
+  function moveExercises(sessionId: number, names: string[]) {
+    const s = liveRef.current.sessions.find(x => x.session_id === sessionId)
+    if (!s) return
+    const current = s.exercises.map(e => e.exercise)
+    if (names.length !== current.length || names.some(n => !current.includes(n))) return  // the list changed meanwhile
+    const sync = orders.current.get(sessionId) ?? { inFlight: false, queued: null, confirmed: current }
+    orders.current.set(sessionId, sync)
+    if (!sync.inFlight) sync.confirmed = current
+    showOrder(sessionId, names)
+    if (sync.inFlight) sync.queued = names
+    else void sendOrder(sessionId, names)
+  }
+
+  async function sendOrder(sessionId: number, names: string[]) {
+    const sync = orders.current.get(sessionId)!
+    sync.inFlight = true
+    try {
+      const updated = await api.put<LiveSession>(`/api/live/sessions/${sessionId}/exercises`, names)
+      sync.confirmed = names
+      const queued = sync.queued
+      sync.queued = null
+      if (queued) { void sendOrder(sessionId, queued); return }
+      sync.inFlight = false
+      applySession(updated)
+    } catch (e) {
+      sync.inFlight = false
+      sync.queued = null
+      showOrder(sessionId, sync.confirmed)
+      tg?.HapticFeedback?.notificationOccurred('error')
+      setError(`Порядок не сохранился, вернул как было: ${e instanceof Error ? e.message : 'ошибка сети'}`)
+    }
+  }
+
+  const reorder = useDragReorder({
+    keys: session.exercises.map(e => e.exercise),
+    onMove: names => moveExercises(sid, names),
+    visibleArea: () => ({
+      top: document.querySelector('.live__top')?.getBoundingClientRect().bottom ?? 0,
+      bottom: document.querySelector('.live-dock')?.getBoundingClientRect().top ?? window.innerHeight,
+    }),
+  })
 
   // ── Recording ───────────────────────────────────────────────────────
 
@@ -505,8 +577,9 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     if (open) cls.push('ex--open')
     if (name === activeName) cls.push('ex--active')
     if (done) cls.push('ex--done')
+    if (reorder.dragging === name) cls.push('ex--dragging')
     return (
-      <section key={name} className={cls.join(' ')}>
+      <section key={name} className={cls.join(' ')} {...reorder.itemProps(name)}>
         <div className="ex__head">
           <button type="button" className="ex__toggle" aria-expanded={open} onClick={() => toggleExercise(name)}>
             <span className="ex__title">
@@ -528,6 +601,9 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
               onClick={() => setSheet({ kind: 'remove', exercise: name })}
             ><TrashIcon size={20} /></button>
           )}
+          <button className="ex__drag" aria-label="Переместить упражнение" {...reorder.handleProps(name)}>
+            <GripIcon />
+          </button>
         </div>
 
         {open && (
@@ -631,9 +707,10 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       {error && (
         <p className="form-error live__error" role="alert" onClick={() => setError('')}>{error}</p>
       )}
+      <p className="sr-only" aria-live="polite">{reorder.announcement}</p>
 
       {session.exercises.length > 0 ? (
-        <div className="ex-list">{session.exercises.map(renderExercise)}</div>
+        <div className={`ex-list${reorder.dragging ? ' ex-list--dragging' : ''}`}>{session.exercises.map(renderExercise)}</div>
       ) : (
         <div className="live-empty">
           <p>{many ? `У ${personName(session) === 'Я' ? 'тебя' : personName(session)} пока нет упражнений` : 'Упражнений пока нет'}</p>

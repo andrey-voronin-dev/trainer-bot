@@ -1741,12 +1741,45 @@ label.live-start__sub { display: block; }
   width: 56px;
   border: none;
   border-left: 1px solid var(--border);
-  border-radius: 0 var(--r) 0 0;
   background: transparent;
   color: var(--hint);
   cursor: pointer;
 }
 .ex__remove:active { color: #ff7a59; }
+/* The handle: only it starts a drag, and the page does not scroll under the finger. */
+.ex__drag {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  min-height: 48px;
+  border: none;
+  border-radius: 0 var(--r) var(--r) 0;
+  background: transparent;
+  color: var(--hint);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.ex--open .ex__drag { border-radius: 0 var(--r) 0 0; }
+.ex__drag:focus-visible { outline: 2px solid var(--accent2); outline-offset: -2px; }
+.ex--dragging { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); border-color: var(--accent2); }
+.ex--dragging .ex__drag { color: var(--accent2); cursor: grabbing; }
+.ex-list--dragging { user-select: none; -webkit-user-select: none; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 .ex__body { padding: 0 12px 12px; }
 .live--person .ex { border-left: 4px solid var(--person); }
 .live--person .ex--active { border-color: var(--person); }

@@ -58,3 +58,12 @@ export function PlayIcon({ size = 18 }: IconProps) {
     </svg>
   )
 }
+
+/** Six dots: «drag me». */
+export function GripIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+      {[6, 12, 18].map(y => [9, 15].map(x => <circle key={`${x}-${y}`} cx={x} cy={y} r={1.8} />))}
+    </svg>
+  )
+}
