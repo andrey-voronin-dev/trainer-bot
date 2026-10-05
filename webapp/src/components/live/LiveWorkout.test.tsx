@@ -833,6 +833,7 @@ describe('Moving exercises by the handle', () => {
     expect(rowTexts(CURL)).toEqual(['12 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10'])
 
     dragBy(CURL, 150)  // past the middles of the two below
+    expect(section(CURL).classList.contains('ex--dragging')).toBe(true)  // travels as its header only
     expect(section(CURL).style.transform).toBe('translateY(150px)')
     expect(section(SQUAT).style.transform).toBe('translateY(-68px)')  // the others step aside
     expect(requests(fetchMock)).not.toContain('PUT /api/live/sessions/41/exercises')  // not while dragging

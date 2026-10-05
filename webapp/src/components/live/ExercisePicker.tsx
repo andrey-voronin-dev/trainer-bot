@@ -20,7 +20,8 @@ export class AddExercisesError extends Error {
 
 interface Props {
   dictionary: ExerciseDictionary | null
-  taken: string[]  // already in the current person's workout
+  taken: string[]  // already in the current person's workout (or in the plan)
+  takenLabel?: string  // what is written on those instead of the group
   /** The other people of a joint workout; empty when one person trains. */
   others: OtherParticipant[]
   /** Adds the exercises in this order to the current person and to the sessions in `alsoFor`;
@@ -37,7 +38,9 @@ interface Props {
  *  name with its group to custom_exercises and marks it. In a joint workout «И <имя> тоже»
  *  adds the marked exercises to someone else as well; those boxes are off every time the
  *  window opens: people training together often do different exercises. */
-export default function ExercisePicker({ dictionary, taken, others, onAdd, onClose, onDictionaryChange }: Props) {
+export default function ExercisePicker({
+  dictionary, taken, takenLabel = 'уже в тренировке', others, onAdd, onClose, onDictionaryChange,
+}: Props) {
   const [query, setQuery] = useState('')
   const [marked, setMarked] = useState<string[]>([])
   const [alsoFor, setAlsoFor] = useState<number[]>([])
@@ -171,7 +174,7 @@ export default function ExercisePicker({ dictionary, taken, others, onAdd, onClo
                   >
                     <span className="pick-mark" aria-hidden="true">{number > 0 ? `✓ ${number}` : ''}</span>
                     <span className="pick-name">{item.name}</span>
-                    <em>{already ? 'уже в тренировке' : item.group}</em>
+                    <em>{already ? takenLabel : item.group}</em>
                   </button>
                 </li>
               )

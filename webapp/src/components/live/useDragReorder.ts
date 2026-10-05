@@ -35,6 +35,7 @@ interface Gesture {
   shift: number
   scroller: HTMLElement
   frame: number
+  measured: boolean
 }
 
 const EDGE = 72       // px from the edge of the visible area where autoscroll starts
@@ -73,6 +74,22 @@ export function useDragReorder({ keys, onMove, visibleArea, describe }: Options)
   const [announcement, setAnnouncement] = useState('')
   const refocus = useRef<string | null>(null)
 
+  // Measured after the render that marked the item as dragged: the list may show it smaller
+  // meanwhile (an unfolded exercise shows only its header), so the others are measured as
+  // they stand while it moves.
+  useLayoutEffect(() => {
+    const g = gesture.current
+    if (!g || g.measured) return
+    const rects = g.keys.map(k => items.current.get(k)?.getBoundingClientRect())
+    if (rects.some(r => !r)) { end(false); return }
+    const boxes = rects as DOMRect[]
+    g.centers = boxes.map(r => r.top + r.height / 2)
+    g.shift = boxes[g.from].height + Math.max(0, boxes[1].top - boxes[0].bottom)
+    g.startScroll = g.scroller.scrollTop
+    g.measured = true
+    update()
+  })
+
   // A moved node can lose focus when React puts it in its new place; keys keep working.
   useLayoutEffect(() => {
     if (refocus.current === null) return
@@ -83,7 +100,7 @@ export function useDragReorder({ keys, onMove, visibleArea, describe }: Options)
 
   function update() {
     const g = gesture.current
-    if (!g) return
+    if (!g || !g.measured) return
     const dy = g.lastY - g.startY + (g.scroller.scrollTop - g.startScroll)
     const center = g.centers[g.from] + dy
     const to = g.centers.filter((c, i) => i !== g.from && c < center).length
@@ -104,6 +121,7 @@ export function useDragReorder({ keys, onMove, visibleArea, describe }: Options)
   function autoscroll() {
     const g = gesture.current
     if (!g) return
+    if (!g.measured) { g.frame = nextFrame(autoscroll); return }
     const { top, bottom } = area(g)
     let speed = 0
     if (g.lastY < top + EDGE) speed = -Math.ceil(Math.min(1, (top + EDGE - g.lastY) / EDGE) * MAX_SPEED)
@@ -119,19 +137,15 @@ export function useDragReorder({ keys, onMove, visibleArea, describe }: Options)
   function start(key: string, e: PointerEvent<HTMLButtonElement>) {
     if (gesture.current || (e.pointerType === 'mouse' && e.button !== 0)) return
     const from = keys.indexOf(key)
-    const rects = keys.map(k => items.current.get(k)?.getBoundingClientRect())
-    if (from < 0 || keys.length < 2 || rects.some(r => !r)) return
-    const boxes = rects as DOMRect[]
-    const gap = Math.max(0, boxes[1].top - boxes[0].bottom)
+    if (from < 0 || keys.length < 2 || !items.current.has(key)) return
     const scroller = scrollParent(items.current.get(key) ?? null)
     try { e.currentTarget.setPointerCapture?.(e.pointerId) } catch { /* the pointer is gone already */ }
     gesture.current = {
       key, keys: [...keys], from, to: from, pointerId: e.pointerId, startY: e.clientY, lastY: e.clientY,
-      startScroll: scroller.scrollTop, centers: boxes.map(r => r.top + r.height / 2),
-      shift: boxes[from].height + gap, scroller, frame: 0,
+      startScroll: scroller.scrollTop, centers: [], shift: 0, scroller, frame: 0, measured: false,
     }
     tg?.HapticFeedback?.impactOccurred('light')
-    setDrag({ key, from, to: from, dy: 0, shift: gesture.current.shift })
+    setDrag({ key, from, to: from, dy: 0, shift: 0 })  // the measuring follows this render
     gesture.current.frame = nextFrame(autoscroll)
   }
 
