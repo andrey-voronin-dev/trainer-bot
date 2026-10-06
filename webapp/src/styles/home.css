@@ -5,7 +5,7 @@
   flex-direction: column;
   gap: 16px;
   /* the calendar's summary takes what is left above «Начать» */
-  min-height: calc(100dvh - 16px - var(--nav-h) - 32px - env(safe-area-inset-bottom));
+  min-height: calc(100dvh - 16px - var(--nav-h) - 32px - env(safe-area-inset-bottom) - var(--top-inset));
   padding-bottom: 96px;
 }
 
