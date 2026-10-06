@@ -96,15 +96,6 @@ export interface ExerciseProgress {
   data: ExerciseProgressPoint[]
 }
 
-export interface TemplateExercise {
-  id: number
-  name: string
-  sets: number
-  reps: number
-  weight_kg: number
-  order: number
-}
-
 export interface PeriodTopExercise {
   name: string
   max_weight: number
@@ -122,12 +113,15 @@ export interface PeriodCompareResponse {
   period2: PeriodStats
 }
 
-export interface WorkoutTemplate {
+/** A plan: a name and exercises in order, without sets (stored as a template on the server).
+ *  Lists come in the order of the person's queue: the first is the next to do. */
+export interface Plan {
   id: number
   user_id: number
   name: string
   created_at: string
-  exercises: TemplateExercise[]
+  exercises: string[]
+  last_done: string | null  // Moscow date (YYYY-MM-DD) of the last finished strength workout by it
 }
 
 export interface Booking {

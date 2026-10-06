@@ -46,7 +46,7 @@ async def test_export_follows_the_contract(api, session_factory):
         {"exercise": "Присед", "weight_kg": 55, "reps": 6, "per_side": True},
         {"exercise": "Тяга санок", "weight_kg": 40, "reps": 20, "side": "L", "rpe": 8},
     ], started_at=datetime(2026, 10, 3, 21, 30), marks={"Присед": {"effort": "assisted"}},
-        joint_id="j-1", created_by=ADMIN_ID, notes="ноги")
+        joint_id="j-1", created_by=ADMIN_ID, notes="ноги", plan_id=5)  # plan_id is not exported: v2 as it was
     running = await add_session(session_factory, ANNA, [{"exercise": "Жим лёжа", "weight_kg": 40, "reps": 8}],
                                 started_at=datetime(2026, 10, 4, 17, 0), finished=False)
     boxing = await add_session(session_factory, ANNA, [], started_at=datetime(2026, 10, 2, 15, 0),

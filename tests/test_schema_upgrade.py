@@ -132,3 +132,95 @@ async def test_columns_sqlite_cannot_add_are_reported_before_any_change():
         assert await _columns("users") == {"id", "username"}
     finally:
         await engine.dispose()
+
+
+# A database as master left it before plans (180d8c3): sessions already have kind, there
+# is no plan_id; templates — plans now — keep sets/reps/weight. Only the tables that
+# matter here; init_db creates the rest.
+MASTER_SCHEMA = [
+    """CREATE TABLE users (
+        id BIGINT NOT NULL, username VARCHAR(64), first_name VARCHAR(128) NOT NULL,
+        created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL, favorite_exercises TEXT,
+        PRIMARY KEY (id))""",
+    """CREATE TABLE workout_sessions (
+        id INTEGER NOT NULL, user_id BIGINT NOT NULL, started_at DATETIME NOT NULL, finished_at DATETIME,
+        notes VARCHAR(512), joint_id VARCHAR(36), created_by BIGINT,
+        kind VARCHAR(16) DEFAULT 'strength' NOT NULL,
+        PRIMARY KEY (id), FOREIGN KEY(user_id) REFERENCES users (id))""",
+    "CREATE INDEX ix_workout_sessions_user_id ON workout_sessions (user_id)",
+    "CREATE INDEX ix_workout_sessions_joint_id ON workout_sessions (joint_id)",
+    """CREATE TABLE workout_sets (
+        id INTEGER NOT NULL, session_id INTEGER NOT NULL, exercise VARCHAR(128) NOT NULL,
+        set_no INTEGER NOT NULL, weight_kg FLOAT NOT NULL, per_side BOOLEAN NOT NULL, reps INTEGER NOT NULL,
+        side VARCHAR(1), warmup BOOLEAN NOT NULL, rpe FLOAT, client_uid VARCHAR(36) NOT NULL,
+        created_at DATETIME NOT NULL, updated_at DATETIME NOT NULL,
+        PRIMARY KEY (id), FOREIGN KEY(session_id) REFERENCES workout_sessions (id), UNIQUE (client_uid))""",
+    """CREATE TABLE session_exercises (
+        id INTEGER NOT NULL, session_id INTEGER NOT NULL, exercise VARCHAR(128) NOT NULL,
+        "order" INTEGER NOT NULL, effort VARCHAR(16), note VARCHAR(512),
+        PRIMARY KEY (id), UNIQUE (session_id, exercise), FOREIGN KEY(session_id) REFERENCES workout_sessions (id))""",
+    """CREATE TABLE workout_templates (
+        id INTEGER NOT NULL, user_id BIGINT NOT NULL, name VARCHAR(128) NOT NULL,
+        created_at DATETIME DEFAULT (CURRENT_TIMESTAMP) NOT NULL,
+        PRIMARY KEY (id), FOREIGN KEY(user_id) REFERENCES users (id))""",
+    """CREATE TABLE template_exercises (
+        id INTEGER NOT NULL, template_id INTEGER NOT NULL, name VARCHAR(128) NOT NULL, sets INTEGER NOT NULL,
+        reps INTEGER NOT NULL, weight_kg FLOAT NOT NULL, "order" INTEGER NOT NULL,
+        PRIMARY KEY (id), FOREIGN KEY(template_id) REFERENCES workout_templates (id))""",
+]
+MASTER_DATA = [
+    "INSERT INTO users (id, username, first_name) VALUES (1, 'anna', 'Анна')",
+    "INSERT INTO workout_sessions (id, user_id, started_at, finished_at, notes, joint_id, created_by, kind) VALUES "
+    "(1, 1, '2026-09-28 15:00:00', '2026-09-28 16:00:00', NULL, 'j-1', 1, 'strength'), "
+    "(2, 1, '2026-09-29 15:00:00', '2026-09-29 15:00:00', '3 раунда', NULL, 1, 'boxing')",
+    "INSERT INTO workout_sets (id, session_id, exercise, set_no, weight_kg, per_side, reps, side, warmup, rpe, "
+    "client_uid, created_at, updated_at) VALUES (1, 1, 'Присед', 1, 60, 0, 5, NULL, 0, 8, 'u-1', "
+    "'2026-09-28 15:10:00', '2026-09-28 15:10:00')",
+    "INSERT INTO session_exercises (id, session_id, exercise, \"order\", effort, note) "
+    "VALUES (1, 1, 'Присед', 1, 'easy', 'легко')",
+    "INSERT INTO workout_templates (id, user_id, name, created_at) VALUES (1, 1, 'Ноги', '2026-08-01 10:00:00')",
+    "INSERT INTO template_exercises (id, template_id, name, sets, reps, weight_kg, \"order\") VALUES "
+    "(1, 1, 'Присед', 5, 5, 100, 0), (2, 1, 'Выпады', 3, 10, 20, 1)",
+]
+
+
+@pytest.fixture
+async def master_db():
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        for sql in MASTER_SCHEMA + MASTER_DATA:
+            await conn.execute(text(sql))
+    yield
+    await engine.dispose()
+
+
+async def test_master_database_gets_plan_id_and_keeps_data(master_db):
+    await init_db()
+
+    assert "plan_id" in await _columns("workout_sessions")
+    async with engine.connect() as conn:
+        session_indexes = await conn.run_sync(lambda c: {i["name"] for i in inspect(c).get_indexes("workout_sessions")})
+    assert "ix_workout_sessions_plan_id" in session_indexes
+    assert await _rows("SELECT id, user_id, joint_id, created_by, kind, notes, plan_id FROM workout_sessions") == [
+        (1, 1, "j-1", 1, "strength", None, None), (2, 1, None, 1, "boxing", "3 раунда", None),
+    ]
+    assert await _rows("SELECT exercise, weight_kg, reps, rpe, client_uid FROM workout_sets") == [
+        ("Присед", 60.0, 5, 8.0, "u-1"),
+    ]
+    assert await _rows('SELECT exercise, "order", effort, note FROM session_exercises') == [("Присед", 1, "easy", "легко")]
+    assert await _rows('SELECT name, sets, reps, weight_kg, "order" FROM template_exercises ORDER BY id') == [
+        ("Присед", 5, 5, 100.0, 0), ("Выпады", 3, 10, 20.0, 1),
+    ]
+    async with engine.begin() as conn:
+        assert await conn.run_sync(upgrade_schema, Base.metadata) == []  # nothing left to add
+
+    # The old template is a plan, never done by the plan yet; the app works on this base.
+    headers = tma_auth(user_id=1, first_name="Анна", username="anna")
+    async with api_client() as api:
+        plans = (await api.get("/api/plans", headers=headers)).json()
+        assert [(p["id"], p["name"], p["exercises"], p["last_done"]) for p in plans] == [
+            (1, "Ноги", ["Присед", "Выпады"], None),
+        ]
+        started = (await api.post("/api/live", json={"sources": [{"user_id": 1, "plan_id": 1}]}, headers=headers)).json()
+        assert [e["exercise"] for e in started["sessions"][0]["exercises"]] == ["Присед", "Выпады"]
+        assert [s["weight_kg"] for s in started["sessions"][0]["exercises"][0]["last"]["sets"]] == [60.0]

@@ -2,7 +2,7 @@ import datetime as dt
 import json
 from datetime import datetime
 
-from sqlalchemy import and_, case, delete, func, select
+from sqlalchemy import and_, case, delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -642,6 +642,8 @@ async def delete_template(
     tmpl = result.scalar_one_or_none()
     if tmpl is None or tmpl.user_id != user_id:
         raise ValueError("not_found")
+    # A template is a plan: workouts done by it stay, without the link.
+    await session.execute(update(WorkoutSession).where(WorkoutSession.plan_id == template_id).values(plan_id=None))
     await session.delete(tmpl)
 
 

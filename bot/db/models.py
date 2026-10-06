@@ -42,6 +42,10 @@ class WorkoutSession(Base):
     # "strength": logged set by set; "boxing" / "other": a note in `notes`, saved finished
     # and without sets. Only strength workouts count towards volume and records.
     kind: Mapped[str] = mapped_column(String(16), default=KIND_STRENGTH, server_default=KIND_STRENGTH)
+    # The plan (workout_templates.id) the workout was started from; it puts the plan at the
+    # end of the person's queue once finished. No foreign key: an existing database gets the
+    # column with ALTER TABLE ADD COLUMN, and deleting a plan sets it to NULL in code.
+    plan_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
 
     user: Mapped["User"] = relationship(back_populates="sessions")
     sets: Mapped[list["WorkoutSet"]] = relationship(
@@ -128,6 +132,9 @@ class Booking(Base):
 
 
 class WorkoutTemplate(Base):
+    """A plan: a person's named list of exercises in order. The tables keep their old names
+    (workout_templates, template_exercises); the app calls them plans."""
+
     __tablename__ = "workout_templates"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -152,6 +159,9 @@ class FsmRecord(Base):
 
 
 class TemplateExercise(Base):
+    """An exercise of a plan. sets/reps/weight_kg are left from templates: plans write 0
+    there and a start does not use them (the sets come from the person's last time)."""
+
     __tablename__ = "template_exercises"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

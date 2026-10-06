@@ -12,11 +12,12 @@ import { plural } from '../../lib/plural'
 import { EFFORT_LABELS, formatNumber, formatSets } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
 import { dayMonth, mskShortDate } from '../../lib/time'
-import { ChevronIcon, TrashIcon } from '../Icons'
-import ExercisePicker from './ExercisePicker'
+import { ChevronIcon, GripIcon, TrashIcon } from '../Icons'
+import ExercisePicker, { AddExercisesError } from './ExercisePicker'
 import NumberField from './NumberField'
 import SetRow from './SetRow'
 import Sheet from './Sheet'
+import { useDragReorder } from './useDragReorder'
 
 interface Props {
   initial: Live
@@ -91,6 +92,15 @@ interface Undo {
   view: PersonView  // the list as it was before ✓ folded or unfolded anything
 }
 
+/** Moving exercises: the order is on the screen at once and goes to the server when the finger
+ *  is lifted. One request per person at a time; a move made meanwhile waits and only the last
+ *  one is sent. `confirmed` is the order the server has, to go back to on an error. */
+interface OrderSync {
+  inFlight: boolean
+  queued: string[] | null
+  confirmed: string[]
+}
+
 interface Selection {
   planKey: string
   rowKey: string
@@ -139,6 +149,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const orders = useRef(new Map<number, OrderSync>())
 
   useEffect(() => {
     api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
@@ -218,6 +229,67 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       : { current: name, expanded: [...v.expanded, name] }))
     if (open && selected?.planKey === planKey(sid, name)) resetEditor()
   }
+
+  // ── Order ───────────────────────────────────────────────────────────
+
+  /** The exercises of a session in this order on the screen; rows, marks and what is unfolded stay. */
+  function showOrder(sessionId: number, names: string[]) {
+    const current = liveRef.current
+    const next = {
+      ...current,
+      sessions: current.sessions.map(s => {
+        if (s.session_id !== sessionId) return s
+        const byName = new Map(s.exercises.map(e => [e.exercise, e]))
+        return { ...s, exercises: names.map((n, i) => ({ ...byName.get(n)!, order: i + 1 })) }
+      }),
+    }
+    liveRef.current = next
+    setLive(next)
+  }
+
+  /** A move of the open tab's list: on the screen now, to the server after; any exercise may
+   *  move, with recorded sets too. On an error the order the server has comes back. */
+  function moveExercises(sessionId: number, names: string[]) {
+    const s = liveRef.current.sessions.find(x => x.session_id === sessionId)
+    if (!s) return
+    const current = s.exercises.map(e => e.exercise)
+    if (names.length !== current.length || names.some(n => !current.includes(n))) return  // the list changed meanwhile
+    const sync = orders.current.get(sessionId) ?? { inFlight: false, queued: null, confirmed: current }
+    orders.current.set(sessionId, sync)
+    if (!sync.inFlight) sync.confirmed = current
+    showOrder(sessionId, names)
+    if (sync.inFlight) sync.queued = names
+    else void sendOrder(sessionId, names)
+  }
+
+  async function sendOrder(sessionId: number, names: string[]) {
+    const sync = orders.current.get(sessionId)!
+    sync.inFlight = true
+    try {
+      const updated = await api.put<LiveSession>(`/api/live/sessions/${sessionId}/exercises`, names)
+      sync.confirmed = names
+      const queued = sync.queued
+      sync.queued = null
+      if (queued) { void sendOrder(sessionId, queued); return }
+      sync.inFlight = false
+      applySession(updated)
+    } catch (e) {
+      sync.inFlight = false
+      sync.queued = null
+      showOrder(sessionId, sync.confirmed)
+      tg?.HapticFeedback?.notificationOccurred('error')
+      setError(`Порядок не сохранился, вернул как было: ${e instanceof Error ? e.message : 'ошибка сети'}`)
+    }
+  }
+
+  const reorder = useDragReorder({
+    keys: session.exercises.map(e => e.exercise),
+    onMove: names => moveExercises(sid, names),
+    visibleArea: () => ({
+      top: document.querySelector('.live__top')?.getBoundingClientRect().bottom ?? 0,
+      bottom: document.querySelector('.live-dock')?.getBoundingClientRect().top ?? window.innerHeight,
+    }),
+  })
 
   // ── Recording ───────────────────────────────────────────────────────
 
@@ -390,24 +462,48 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     return !!s && activeExerciseOf(s, viewsRef.current[sessionId] ?? NO_VIEW, plansRef.current) !== null
   }
 
-  /** Adds the exercise to the current person and to those ticked «И <имя> тоже»; each gets
-   *  rows from their own last time. The current person moves to it; somebody else moves only
-   *  when they have nothing in progress, so nobody is pulled out of an exercise. */
-  async function addExercise(name: string, alsoFor: number[]) {
-    const cleaned = name.split(/\s+/).filter(Boolean).join(' ')
-    const targets = [sid, ...alsoFor.filter(id => id !== sid)]
+  /** Whether the person has any planned set left anywhere in their list (an empty workout has none). */
+  function hasSetsToDoAnywhere(sessionId: number): boolean {
+    const s = liveRef.current.sessions.find(x => x.session_id === sessionId)
+    return !!s && s.exercises.some(e => hasSetsToDo(plansRef.current, sessionId, e.exercise))
+  }
+
+  /** «Добавить N»: the marked exercises, in the order they were tapped, go to the end of the
+   *  current person's list and of those ticked «И <имя> тоже»; each gets rows from their own
+   *  last time. Who moves is decided before anything is added:
+   *  - one exercise: the current person moves to it;
+   *  - several: the current person moves to the first only with no planned set left
+   *    anywhere (an empty workout too), otherwise the new ones wait at the end, folded;
+   *  - somebody else moves to the first only when nothing is in progress for them.
+   *  Requests go one by one (the database takes one writer at a time); if one fails, what
+   *  went in stays and AddExercisesError says which. */
+  async function addExercises(names: string[], alsoFor: number[]) {
+    const others = alsoFor.filter(id => id !== sid)
+    const moves: Record<number, boolean> = {
+      [sid]: names.length === 1 || !hasSetsToDoAnywhere(sid),
+      ...Object.fromEntries(others.map(id => [id, !hasActiveExercise(id)])),
+    }
+    const first: Record<number, string> = {}
+    const added: string[] = []
     try {
-      for (const target of targets) {  // one by one: the database takes one writer at a time
-        const moves = target === sid || !hasActiveExercise(target)
-        const updated = await api.post<LiveSession>(`/api/live/sessions/${target}/exercises`, { exercise: name })
-        applySession(updated)
-        const added = updated.exercises.find(e => e.exercise === cleaned)?.exercise
-          ?? updated.exercises[updated.exercises.length - 1]?.exercise
-        if (moves && added) {
-          setView(target, v => ({ current: added, expanded: v.expanded.includes(added) ? v.expanded : [...v.expanded, added] }))
+      for (const name of names) {
+        const cleaned = name.split(/\s+/).filter(Boolean).join(' ')
+        for (const target of [sid, ...others]) {
+          const updated = await api.post<LiveSession>(`/api/live/sessions/${target}/exercises`, { exercise: name })
+          applySession(updated)
+          const addedName = updated.exercises.find(e => e.exercise === cleaned)?.exercise
+            ?? updated.exercises[updated.exercises.length - 1]?.exercise
+          if (addedName && !(target in first)) first[target] = addedName
         }
+        added.push(name)
       }
+    } catch (e) {
+      throw new AddExercisesError(added, e instanceof Error ? e.message : 'Ошибка')
     } finally {
+      for (const [target, name] of Object.entries(first)) {
+        const id = Number(target)
+        if (moves[id]) setView(id, v => ({ current: name, expanded: v.expanded.includes(name) ? v.expanded : [...v.expanded, name] }))
+      }
       resetEditor()
     }
     setSheet(null)
@@ -481,8 +577,9 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     if (open) cls.push('ex--open')
     if (name === activeName) cls.push('ex--active')
     if (done) cls.push('ex--done')
+    if (reorder.dragging === name) cls.push('ex--dragging')
     return (
-      <section key={name} className={cls.join(' ')}>
+      <section key={name} className={cls.join(' ')} {...reorder.itemProps(name)}>
         <div className="ex__head">
           <button type="button" className="ex__toggle" aria-expanded={open} onClick={() => toggleExercise(name)}>
             <span className="ex__title">
@@ -504,6 +601,9 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
               onClick={() => setSheet({ kind: 'remove', exercise: name })}
             ><TrashIcon size={20} /></button>
           )}
+          <button className="ex__drag" aria-label="Переместить упражнение" {...reorder.handleProps(name)}>
+            <GripIcon />
+          </button>
         </div>
 
         {open && (
@@ -607,9 +707,10 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       {error && (
         <p className="form-error live__error" role="alert" onClick={() => setError('')}>{error}</p>
       )}
+      <p className="sr-only" aria-live="polite">{reorder.announcement}</p>
 
       {session.exercises.length > 0 ? (
-        <div className="ex-list">{session.exercises.map(renderExercise)}</div>
+        <div className={`ex-list${reorder.dragging ? ' ex-list--dragging' : ''}`}>{session.exercises.map(renderExercise)}</div>
       ) : (
         <div className="live-empty">
           <p>{many ? `У ${personName(session) === 'Я' ? 'тебя' : personName(session)} пока нет упражнений` : 'Упражнений пока нет'}</p>
@@ -738,7 +839,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
           others={live.sessions
             .filter(s => s.session_id !== sid)
             .map(s => ({ sessionId: s.session_id, label: s.user.id === meId ? 'я' : s.user.first_name }))}
-          onPick={addExercise}
+          onAdd={addExercises}
           onClose={() => setSheet(null)}
           onDictionaryChange={setDictionary}
         />

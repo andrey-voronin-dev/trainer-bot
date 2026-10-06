@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
-import ExerciseForm from '../components/ExerciseForm'
 import type {
   AdminBookingSlot, AdminUser,
   AvailabilityResponse, Booking,
   BodyWeightEntry, ExercisePR, LiveWorkout as Live,
-  SessionsListResponse, TemplateExercise, User, WeekStats, WorkoutSession, WorkoutTemplate,
+  SessionsListResponse, User, WeekStats, WorkoutSession,
 } from '../api/types'
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
-import { PencilIcon, PlayIcon } from '../components/Icons'
+import { PlayIcon } from '../components/Icons'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
 import PeriodCompare from '../components/PeriodCompare'
@@ -99,7 +98,6 @@ export default function Home() {
   // Workout in progress: kept on the server, this is only what the screen shows
   const [live, setLive] = useState<Live | null>(null)
   const [liveView, setLiveView] = useState<null | 'start' | 'live'>(null)
-  const [presetTemplate, setPresetTemplate] = useState<WorkoutTemplate | null>(null)
 
   // Admin state
   const [adminDate, setAdminDate] = useState<Date>(scheduleDays[0])
@@ -120,15 +118,6 @@ export default function Home() {
   const [weekOffset, setWeekOffset] = useState(0)
   const [weekLoading, setWeekLoading] = useState(false)
   const [selectedBarDay, setSelectedBarDay] = useState<number | null>(null)
-
-  // Template state
-  const [templates, setTemplates] = useState<WorkoutTemplate[]>([])
-  const [templatePanel, setTemplatePanel] = useState(false)
-  const [templateStep, setTemplateStep] = useState<'name' | 'exercises'>('name')
-  const [newTemplateName, setNewTemplateName] = useState('')
-  const [newTemplateExercises, setNewTemplateExercises] = useState<Omit<TemplateExercise, 'id'>[]>([])
-  const [savingTemplate, setSavingTemplate] = useState(false)
-  const [editingTemplate, setEditingTemplate] = useState<WorkoutTemplate | null>(null)
 
   // ── Effects ─────────────────────────────────────────────────────────
   const loadWeekStats = async (offset: number) => {
@@ -178,7 +167,6 @@ export default function Home() {
     loadDashboard()
     loadLive()
     loadMyBookings()
-    loadTemplates()
   }, [])
 
 
@@ -265,58 +253,6 @@ export default function Home() {
     setBwEntries(prev => prev.filter(e => e.id !== entry.id))
   }
 
-  async function loadTemplates() {
-    try {
-      const data = await api.get<WorkoutTemplate[]>('/api/templates')
-      setTemplates(data)
-    } catch { /* non-critical */ }
-  }
-
-  function openEditTemplate(t: WorkoutTemplate) {
-    setEditingTemplate(t)
-    setNewTemplateName(t.name)
-    setNewTemplateExercises(t.exercises.map(({ name, sets, reps, weight_kg, order }) => ({ name, sets, reps, weight_kg, order })))
-    setTemplateStep('exercises')
-    setTemplatePanel(true)
-  }
-
-  async function saveTemplate() {
-    if (!newTemplateName.trim() || newTemplateExercises.length === 0) return
-    setSavingTemplate(true)
-    try {
-      let t: WorkoutTemplate
-      if (editingTemplate) {
-        t = await api.put<WorkoutTemplate>(`/api/templates/${editingTemplate.id}`, {
-          name: newTemplateName.trim(),
-          exercises: newTemplateExercises,
-        })
-        setTemplates(prev => prev.map(tmpl => tmpl.id === t.id ? t : tmpl))
-      } else {
-        t = await api.post<WorkoutTemplate>('/api/templates', {
-          name: newTemplateName.trim(),
-          exercises: newTemplateExercises,
-        })
-        setTemplates(prev => [t, ...prev])
-      }
-      setTemplatePanel(false)
-      setEditingTemplate(null)
-      setNewTemplateName('')
-      setNewTemplateExercises([])
-      setTemplateStep('name')
-      tg?.HapticFeedback?.notificationOccurred('success')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-    } finally {
-      setSavingTemplate(false)
-    }
-  }
-
-  async function deleteTemplate(template: WorkoutTemplate) {
-    if (!(await confirmAction(`Удалить шаблон «${template.name}»? Это нельзя отменить.`))) return
-    await api.delete(`/api/templates/${template.id}`)
-    setTemplates(prev => prev.filter(t => t.id !== template.id))
-  }
-
   // ── Workout in progress ──────────────────────────────────────────────
   async function loadLive() {
     try {
@@ -326,12 +262,11 @@ export default function Home() {
 
   /** Opens what the server has right now: the screen never continues from a stale copy
    *  (sets recorded a moment ago, or a workout started on another device). */
-  async function openWorkout(template: WorkoutTemplate | null = null) {
+  async function openWorkout() {
     tg?.HapticFeedback?.impactOccurred('medium')
     const current = await api.get<Live | null>('/api/live').catch(() => live)
     setLive(current)
     if (current) { setLiveView('live'); return }
-    setPresetTemplate(template)
     setLiveView('start')
   }
 
@@ -547,7 +482,6 @@ export default function Home() {
         <LiveStart
           me={{ id: user.id, first_name: user.first_name }}
           isTrainer={user.is_admin}
-          presetTemplate={presetTemplate}
           onStarted={started => { setLive(started); setLiveView('live') }}
           onNoteSaved={workoutSaved}
           onClose={closeWorkout}
@@ -561,99 +495,6 @@ export default function Home() {
           onFinished={workoutFinished}
           onDeleted={workoutDeleted}
         />
-      )}
-
-      {templatePanel && (
-        <div className="workout-panel">
-          <div className="workout-panel__header">
-            <button className="btn btn-ghost btn-sm" style={{ width: 'auto' }} onClick={() => { setTemplatePanel(false); setNewTemplateName(''); setNewTemplateExercises([]); setTemplateStep('name') }}>
-              ← Назад
-            </button>
-            <h2>{editingTemplate ? 'Редактировать шаблон' : 'Новый шаблон'}</h2>
-          </div>
-          {templateStep === 'name' ? (
-            <>
-              <div className="form-group">
-                <label className="form-label">Название шаблона</label>
-                <input
-                  className="form-input"
-                  value={newTemplateName}
-                  onChange={e => setNewTemplateName(e.target.value)}
-                  placeholder="День ног, грудь…"
-                  autoComplete="off"
-                />
-              </div>
-              <button className="btn btn-primary" onClick={() => setTemplateStep('exercises')} disabled={!newTemplateName.trim()}>
-                Продолжить
-              </button>
-            </>
-          ) : (
-            <div className="card" style={{ padding: '16px' }}>
-              <div className="form-group">
-                <label className="form-label">Название шаблона</label>
-                <input
-                  className="form-input"
-                  value={newTemplateName}
-                  onChange={e => setNewTemplateName(e.target.value)}
-                  placeholder="День ног, грудь…"
-                  autoComplete="off"
-                />
-              </div>
-              {newTemplateExercises.map((ex, i) => (
-                <div key={i} style={{ background: 'var(--bg-input)', borderRadius: 10, padding: '12px 14px', marginTop: 12 }}>
-                  <div className="flex-between" style={{ marginBottom: 6, gap: 8 }}>
-                    <div style={{ flex: 1 }}>
-                      <label className="form-label">Упражнение</label>
-                      <input
-                        className="form-input"
-                        style={{ fontWeight: 600, fontSize: 14 }}
-                        value={ex.name}
-                        onChange={e => setNewTemplateExercises(prev =>
-                          prev.map((item, j) => j === i ? { ...item, name: e.target.value } : item)
-                        )}
-                      />
-                    </div>
-                    <button
-                      className="btn btn-ghost btn-sm"
-                      style={{ width: 'auto', padding: '2px 8px', flexShrink: 0, alignSelf: 'flex-end', marginBottom: 2 }}
-                      onClick={() => setNewTemplateExercises(prev => prev.filter((_, j) => j !== i))}
-                    >✕</button>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-                    {(['sets', 'reps', 'weight_kg'] as const).map(field => (
-                      <div key={field}>
-                        <label className="form-label">
-                          {field === 'sets' ? 'Подходы' : field === 'reps' ? 'Повт.' : 'кг'}
-                        </label>
-                        <input
-                          type="number"
-                          className="form-input"
-                          style={{ padding: '4px 8px', fontSize: 13 }}
-                          value={ex[field]}
-                          min={field === 'weight_kg' ? 0 : 1}
-                          step={field === 'weight_kg' ? 0.5 : 1}
-                          onChange={e => setNewTemplateExercises(prev =>
-                            prev.map((item, j) => j === i ? { ...item, [field]: +e.target.value } : item)
-                          )}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginTop: 12 }}>
-                <ExerciseForm compact onAdd={async (data) => {
-                  setNewTemplateExercises(prev => [...prev, { ...data, order: prev.length }])
-                }} />
-              </div>
-              {newTemplateExercises.length > 0 && (
-                <button className="btn btn-primary" style={{ marginTop: 16 }} onClick={saveTemplate} disabled={!newTemplateName.trim() || savingTemplate}>
-                  {savingTemplate ? 'Сохраняю…' : 'Сохранить шаблон'}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
       )}
 
       {error && (
@@ -807,35 +648,6 @@ export default function Home() {
               </div>
             )}
 
-            <div className="section-heading" style={{ marginTop: 14 }}>
-              <h2>Мои шаблоны</h2>
-              <button
-                className="btn btn-ghost btn-sm"
-                style={{ width: 'auto', padding: '4px 12px' }}
-                onClick={() => { setEditingTemplate(null); setNewTemplateName(''); setNewTemplateExercises([]); setTemplateStep('name'); setTemplatePanel(true) }}
-              >+ Создать</button>
-            </div>
-            {templates.length === 0 ? (
-              <div className="empty-panel" style={{ padding: '16px' }}>
-                <p style={{ margin: 0 }}>Шаблонов пока нет. Создай первый!</p>
-              </div>
-            ) : (
-              templates.map(t => (
-                <div key={t.id} className="card" style={{ padding: '12px 14px', marginBottom: 8 }}>
-                  <div className="flex-between">
-                    <div>
-                      <strong>{t.name}</strong>
-                      <span className="hint" style={{ marginLeft: 8, fontSize: 12 }}>{t.exercises.length} упр.</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button className="btn btn-primary btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={() => openWorkout(t)}>Старт</button>
-                      <button className="btn btn-ghost btn-sm icon-btn" aria-label="Изменить" onClick={() => openEditTemplate(t)}><PencilIcon size={16} /></button>
-                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px' }} onClick={() => deleteTemplate(t)}>✕</button>
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
           </section>
       )}
 

@@ -19,9 +19,9 @@ function mockAthlete(extra: Record<string, unknown> = {}) {
     },
     '/api/bookings/my': [],
     '/api/bookings/availability': { date: '2026-10-04', booked_slots: [], working_hours_start: 5, working_hours_end: 19 },
+    '/api/plans': [{ id: 3, user_id: 1, name: 'Ноги', created_at: '2026-09-01T00:00:00', exercises: ['Присед'], last_done: null }],
     '/api/templates': [{ id: 3, user_id: 1, name: 'Ноги', created_at: '2026-09-01T00:00:00', exercises: [] }],
     '/api/bodyweight/5': null,
-    '/api/templates/3': null,
     ...extra,
   })
 }
@@ -29,23 +29,6 @@ function mockAthlete(extra: Record<string, unknown> = {}) {
 const deletes = (fetchMock: ReturnType<typeof mockApi>) => requests(fetchMock).filter(r => r.startsWith('DELETE'))
 
 describe('Home deletions ask first', () => {
-  it('asks before deleting a workout template', async () => {
-    const fetchMock = mockAthlete()
-    render(<Home />)
-    const removeTemplate = await screen.findByRole('button', { name: '✕' })
-
-    const confirm = answerConfirm(false)
-    fireEvent.click(removeTemplate)
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Удалить шаблон «Ноги»? Это нельзя отменить.'))
-    expect(deletes(fetchMock)).toEqual([])
-    expect(screen.getByText('Ноги')).toBeTruthy()
-
-    answerConfirm(true)
-    fireEvent.click(removeTemplate)
-    await waitFor(() => expect(screen.queryByText('Ноги')).toBeNull())
-    expect(deletes(fetchMock)).toEqual(['DELETE /api/templates/3'])
-  })
-
   it('asks before deleting a body weight entry', async () => {
     const fetchMock = mockAthlete()
     render(<Home />)
@@ -64,12 +47,26 @@ describe('Home deletions ask first', () => {
 })
 
 describe('Home: workout in progress', () => {
-  it('offers «Начать тренировку» when nothing is running', async () => {
+  it('has no panel of templates or plans: plans live in «С чего начать» only', async () => {
+    const fetchMock = mockAthlete()
+    render(<Home />)
+    await screen.findByRole('button', { name: /Начать тренировку/ })
+
+    expect(screen.queryByText(/шаблон/i)).toBeNull()
+    expect(screen.queryByText('Ноги')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Старт' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Создать/ })).toBeNull()
+    expect(requests(fetchMock).filter(r => r.includes('/api/templates') || r.includes('/api/plans'))).toEqual([])
+  })
+
+  it('offers «Начать тренировку» when nothing is running; the next plan is chosen there', async () => {
     mockAthlete()
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
     fireEvent.click(await screen.findByRole('button', { name: 'Дальше' }))  // «Силовая» is chosen by default
-    expect(await screen.findByRole('button', { name: 'С нуля' })).toBeTruthy()
+    const next = await screen.findByRole('button', { name: /Ноги/ })
+    expect(next.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Начать' })).toBeTruthy()
   })
 
   it('boxing is a kind inside «Начать», no separate button', async () => {

@@ -98,22 +98,50 @@ async def start_live(
             status_code=409, detail={"message": "A workout is already in progress", "session_id": running.id}
         )
 
-    exercises: list[str] = []
-    source = body.source
-    if source is not None and (source.session_id is not None) == (source.template_id is not None):
-        raise HTTPException(status_code=422, detail="source needs exactly one of session_id, template_id")
-    if source is not None:
-        found = (
-            await live.exercises_from_session(db, source.session_id)
-            if source.session_id is not None
-            else await live.exercises_from_template(db, source.template_id)
-        )
-        if found is None or (found[0] != current_user.id and not is_trainer(current_user)):
-            raise HTTPException(status_code=404, detail="Source not found")
-        exercises = found[1]
-
-    sessions = await live.start_live(db, current_user.id, participants, exercises)
+    sources = await _sources(db, current_user, participants, body)
+    sessions = await live.start_live(db, current_user.id, participants, sources)
     return await _live_payload(db, sessions)
+
+
+async def _sources(
+    db: AsyncSession, user: User, participants: list[int], body: StartLiveRequest
+) -> dict[int, live.Source]:
+    """Each participant's source. The trainer may start anyone from any plan or workout,
+    a client only from their own (someone else's is 404, as if it did not exist)."""
+    if body.sources is not None and body.source is not None:
+        raise HTTPException(status_code=422, detail="use either sources or source")
+    wanted: dict[int, tuple[str, int] | None] = {}
+    if body.sources is not None:
+        for entry in body.sources:
+            if entry.user_id not in participants:
+                raise HTTPException(status_code=422, detail=f"user {entry.user_id} is not a participant")
+            if entry.user_id in wanted:
+                raise HTTPException(status_code=422, detail=f"two sources for user {entry.user_id}")
+            if entry.plan_id is not None and entry.session_id is not None:
+                raise HTTPException(status_code=422, detail="a source is either plan_id or session_id")
+            wanted[entry.user_id] = (
+                ("plan", entry.plan_id) if entry.plan_id is not None
+                else ("session", entry.session_id) if entry.session_id is not None
+                else None
+            )
+    elif body.source is not None:
+        source = body.source
+        if (source.session_id is not None) == (source.template_id is not None):
+            raise HTTPException(status_code=422, detail="source needs exactly one of session_id, template_id")
+        shared = ("session", source.session_id) if source.session_id is not None else ("plan", source.template_id)
+        wanted = {user_id: shared for user_id in participants}
+
+    found: dict[tuple[str, int], live.Source] = {}
+    for key in {key for key in wanted.values() if key is not None}:
+        kind, source_id = key
+        source = (
+            await live.source_from_plan(db, source_id) if kind == "plan"
+            else await live.source_from_session(db, source_id)
+        )
+        if source is None or (source.owner_id != user.id and not is_trainer(user)):
+            raise HTTPException(status_code=404, detail="Source not found")
+        found[key] = source
+    return {user_id: found[key] for user_id, key in wanted.items() if key is not None}
 
 
 @router.post("/live/sessions/{session_id}/exercises", response_model=LiveSessionSchema)
