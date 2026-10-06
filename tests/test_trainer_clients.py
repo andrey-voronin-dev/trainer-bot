@@ -31,3 +31,29 @@ async def test_users_come_with_the_date_of_their_last_finished_workout(api, sess
 async def test_only_the_trainer_lists_people(api):
     await _people(api)
     assert (await api.get("/api/admin/users", headers=tma_auth(ILYA, "Илья"))).status_code == 403
+
+
+async def test_last_top_set_of_every_exercise(api, session_factory):
+    await _people(api)
+    await add_session(session_factory, ILYA, [
+        {"exercise": "Румынская тяга", "weight_kg": 100, "reps": 8},
+        {"exercise": "Тяга гантели", "weight_kg": 30, "reps": 10},
+    ], started_at=datetime(2026, 9, 20, 15))
+    await add_session(session_factory, ILYA, [
+        {"exercise": "Румынская тяга", "weight_kg": 60, "reps": 10, "warmup": True},
+        {"exercise": "Румынская тяга", "weight_kg": 110, "reps": 6},
+        {"exercise": "Румынская тяга", "weight_kg": 105, "reps": 6},
+        {"exercise": "Выпады", "weight_kg": 12, "reps": 10, "per_side": True},  # 24 kg in all
+    ], started_at=datetime(2026, 9, 28, 15))
+    await add_session(session_factory, ILYA, [{"exercise": "Румынская тяга", "weight_kg": 200, "reps": 1}],
+                      started_at=datetime(2026, 10, 2, 15), finished=False)  # in progress: not «прошлый раз»
+
+    tops = (await api.get(f"/api/live/last-all?user_id={ILYA}", headers=TRAINER)).json()
+
+    assert tops == [
+        {"exercise": "Выпады", "date": "2026-09-28", "weight_kg": 24.0, "reps": 10},
+        {"exercise": "Румынская тяга", "date": "2026-09-28", "weight_kg": 110.0, "reps": 6},
+        {"exercise": "Тяга гантели", "date": "2026-09-20", "weight_kg": 30.0, "reps": 10},
+    ]
+    assert (await api.get("/api/live/last-all", headers=tma_auth(ILYA, "Илья"))).json() == tops
+    assert (await api.get(f"/api/live/last-all?user_id={ILYA}", headers=tma_auth(MAX, "Макс"))).status_code == 403

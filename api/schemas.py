@@ -325,6 +325,14 @@ class LastSets(BaseModel):
     sets: list[LastSet]
 
 
+class LastTop(BaseModel):
+    """The heaviest set of the last workout with this exercise (full weight, both sides)."""
+    exercise: str
+    date: str  # Moscow date, YYYY-MM-DD
+    weight_kg: float
+    reps: int
+
+
 class LiveSet(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

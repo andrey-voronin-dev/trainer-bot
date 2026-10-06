@@ -241,6 +241,33 @@ async def last_sets(session: AsyncSession, user_id: int, exercise: str) -> dict 
     }
 
 
+async def last_tops(session: AsyncSession, user_id: int) -> list[dict]:
+    """For every exercise the person has done: the heaviest set of the last finished
+    workout that has it — «прошлый раз 110 × 6». A weight entered per side counts twice;
+    warm-up sets only when nothing else was done."""
+    rows = (
+        await session.execute(
+            select(WorkoutSet, WorkoutSession.started_at)
+            .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
+            .where(WorkoutSession.user_id == user_id, FINISHED)
+            .order_by(WorkoutSession.started_at.desc(), WorkoutSession.id.desc())
+        )
+    ).all()
+    last_session: dict[str, int] = {}
+    tops: dict[str, tuple] = {}
+    for s, started_at in rows:
+        if last_session.setdefault(s.exercise, s.session_id) != s.session_id:
+            continue
+        weight = s.weight_kg * 2 if s.per_side else s.weight_kg
+        candidate = (not s.warmup, weight, s.reps, started_at)
+        if s.exercise not in tops or candidate[:3] > tops[s.exercise][:3]:
+            tops[s.exercise] = candidate
+    return [
+        {"exercise": name, "date": moscow_date(started_at).isoformat(), "weight_kg": weight, "reps": reps}
+        for name, (_, weight, reps, started_at) in sorted(tops.items())
+    ]
+
+
 async def finish(session: AsyncSession, sessions: list[WorkoutSession]) -> tuple[list[int], list[int]]:
     """Finish the sessions; strength ones without a single set are deleted (a note workout
     such as boxing has no sets by design). Returns (finished, deleted) ids."""

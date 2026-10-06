@@ -9,6 +9,7 @@ from api.participants import is_trainer, resolve_participants
 from api.schemas import (
     FinishLiveResponse,
     LastSets,
+    LastTop,
     LiveExercise,
     LiveExerciseMarksRequest,
     LiveExerciseRequest,
@@ -270,6 +271,19 @@ async def get_last_sets(
         raise HTTPException(status_code=403, detail="Only the trainer can see other people")
     last = await live.last_sets(db, person, clean_name(exercise))
     return LastSets(**last) if last else None
+
+
+@router.get("/live/last-all", response_model=list[LastTop])
+async def get_last_tops(
+    user_id: int | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[LastTop]:
+    """«прошлый раз …» for every exercise at once: the window of exercises and the plan show it."""
+    person = user_id if user_id is not None else current_user.id
+    if person != current_user.id and not is_trainer(current_user):
+        raise HTTPException(status_code=403, detail="Only the trainer can see other people")
+    return [LastTop(**top) for top in await live.last_tops(db, person)]
 
 
 @router.delete("/live", status_code=204)
