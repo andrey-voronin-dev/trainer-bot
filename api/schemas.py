@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from bot.db.models import MAX_WEEKLY_GOAL
+
 
 class WorkoutSetSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -132,6 +134,7 @@ class MeResponse(BaseModel):
     created_at: datetime
     is_admin: bool
     favorite_exercises: list[str] = []
+    trainer_name: str | None = None  # whom bookings are with: «Запись к …», the letter under a day
 
 
 class UpdateFavoritesRequest(BaseModel):
@@ -139,6 +142,19 @@ class UpdateFavoritesRequest(BaseModel):
 
 
 # --- Admin schemas ---
+
+class GoalSchema(BaseModel):
+    """The weekly goal and the streak (bot/db/goal.py)."""
+    goal: int
+    done: int  # training days this week so far
+    streak: int  # weeks in a row that reached the goal
+    best: int
+    week_start: str  # YYYY-MM-DD, Monday in Moscow
+
+
+class GoalUpdateRequest(BaseModel):
+    goal: int = Field(ge=1, le=MAX_WEEKLY_GOAL)
+
 
 class AdminUserSchema(BaseModel):
     id: int

@@ -70,7 +70,7 @@ async def _rows(sql: str) -> list[tuple]:
 async def test_old_database_gets_new_columns_and_keeps_data(old_db):
     await init_db()
 
-    assert "favorite_exercises" in await _columns("users")
+    assert {"favorite_exercises", "weekly_goal"} <= await _columns("users")
     assert {"joint_id", "created_by", "kind"} <= await _columns("workout_sessions")
     assert {"status", "reminder_24h_sent", "reminder_1h_sent"} <= await _columns("bookings")
     async with engine.connect() as conn:
@@ -80,7 +80,7 @@ async def test_old_database_gets_new_columns_and_keeps_data(old_db):
     assert "ix_workout_sessions_joint_id" in session_indexes  # index of an added column
 
     # Old rows are intact and got the model defaults.
-    assert await _rows("SELECT id, first_name, favorite_exercises FROM users") == [(1, "Старый", None)]
+    assert await _rows("SELECT id, first_name, favorite_exercises, weekly_goal FROM users") == [(1, "Старый", None, 3)]
     assert await _rows("SELECT id, notes, joint_id, created_by, kind FROM workout_sessions") == [
         (1, "Ноги", None, None, "strength"),
     ]

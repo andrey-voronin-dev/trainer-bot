@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from bot.config import settings
 from bot.db.models import (
     KIND_STRENGTH,
     Booking,
@@ -17,6 +18,7 @@ from bot.db.models import (
     WorkoutSet,
     WorkoutTemplate,
 )
+from bot.timefmt import moscow_days_to_utc
 
 # Numbers derived from sets: warm-up sets do not count, and a weight entered per side
 # counts twice (both sides are lifted). Only finished sessions count: an unfinished
@@ -111,6 +113,21 @@ async def get_recent_sessions(
         stmt = stmt.limit(limit).offset(offset)
     result = await session.execute(stmt)
     return list(result.scalars().all())
+
+
+async def sessions_between(session: AsyncSession, user_id: int, first: dt.date, last: dt.date) -> list[WorkoutSession]:
+    """Finished workouts of the person started on Moscow days first..last inclusive, oldest first."""
+    utc_start, utc_end = moscow_days_to_utc(first, last)
+    stmt = (
+        select(WorkoutSession)
+        .where(
+            WorkoutSession.user_id == user_id, FINISHED,
+            WorkoutSession.started_at >= utc_start, WorkoutSession.started_at < utc_end,
+        )
+        .options(selectinload(WorkoutSession.sets), selectinload(WorkoutSession.exercise_list))
+        .order_by(WorkoutSession.started_at)
+    )
+    return list((await session.execute(stmt)).scalars().all())
 
 
 async def get_exercise_prs(session: AsyncSession, user_id: int) -> list[dict]:
@@ -309,6 +326,19 @@ async def get_user_profile_summary(session: AsyncSession, user_id: int) -> dict 
 async def get_all_users(session: AsyncSession) -> list[User]:
     result = await session.execute(select(User).order_by(User.first_name))
     return list(result.scalars().all())
+
+
+async def trainer_name(session: AsyncSession) -> str | None:
+    """First name of the trainer clients book with: TRAINER_ID, else the first of ADMIN_IDS
+    who has opened the bot."""
+    ids = ([settings.trainer_id] if settings.trainer_id else []) + [
+        int(x) for x in settings.admin_ids.split(",") if x.strip()
+    ]
+    for user_id in ids:
+        user = await session.get(User, user_id)
+        if user is not None and user.first_name:
+            return user.first_name
+    return None
 
 
 async def last_workout_times(session: AsyncSession) -> dict[int, datetime]:
