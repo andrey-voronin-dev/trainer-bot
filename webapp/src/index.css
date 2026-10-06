@@ -48,6 +48,10 @@
   --font-digits: 'DSEG7', 'Tektur', system-ui, sans-serif;
 
   --nav-h: 59px;
+  /* Top of the content in Telegram fullscreen: the status bar plus the band where Telegram
+     draws its own «Закрыть» and «⌄ ⋯» (they cannot be hidden). telegram-web-app.js sets both
+     variables; outside Telegram only the notch is left. */
+  --top-inset: calc(var(--tg-safe-area-inset-top, env(safe-area-inset-top)) + var(--tg-content-safe-area-inset-top, 0px));
   --r: 0;
   --sp: 16px;
 
@@ -86,8 +90,8 @@ body {
   isolation: isolate;
   /* No capitals anywhere: the user's choice. What a person typed stays as typed. */
   text-transform: lowercase;
-  /* В Telegram fullscreen режиме status bar накладывается поверх контента */
-  padding-top: env(safe-area-inset-top);
+  /* В Telegram fullscreen status bar и кнопки Telegram накладываются поверх контента */
+  padding-top: var(--top-inset);
 }
 
 button, label { text-transform: inherit; }

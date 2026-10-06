@@ -49,7 +49,21 @@ app.include_router(plans_router, prefix="/api")
 app.include_router(goal_router, prefix="/api")
 app.include_router(clients_router, prefix="/api")
 
+class WebAppFiles(StaticFiles):
+    """The built React app. index.html is checked on every open: without that header the
+    Telegram webview keeps an old copy, and with it the old build, after a deploy. Files in
+    assets/ carry a hash in their names, so they never change and are kept for good."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        if path.startswith("assets/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # Serve built React app if present (production / Docker)
 _static_dir = os.path.join(os.path.dirname(__file__), "static")
 if os.path.isdir(_static_dir):
-    app.mount("/", StaticFiles(directory=_static_dir, html=True), name="static")
+    app.mount("/", WebAppFiles(directory=_static_dir, html=True), name="static")
