@@ -36,6 +36,7 @@ describe('Home deletions ask first', () => {
     const fetchMock = mockAthlete()
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: 'вес' }))
+    fireEvent.click(await screen.findByRole('button', { name: /70\.5/ }))  // the entry in «История»
     const removeWeight = await screen.findByRole('button', { name: 'Удалить замер' })
 
     const confirm = answerConfirm(false)

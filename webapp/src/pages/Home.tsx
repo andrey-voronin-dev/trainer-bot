@@ -1,220 +1,39 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../api/client'
-import type {
-  AdminBookingSlot, AdminUser,
-  AvailabilityResponse, Booking,
-  BodyWeightEntry, ExercisePR, LiveWorkout as Live,
-  SessionsListResponse, User,
-} from '../api/types'
-import Chart from '../components/Chart'
-import ClientPortfolio from '../components/ClientPortfolio'
-import ExerciseProgressChart from '../components/ExerciseProgressChart'
-import { BarbellIcon, BarsIcon, CalendarIcon, CheckboxIcon, CloseIcon, ForwardIcon, PersonIcon, ScalesIcon } from '../components/Icons'
+import type { LiveWorkout as Live, User } from '../api/types'
+import BookingTab from '../components/booking/BookingTab'
 import TrainTab from '../components/home/TrainTab'
+import { BarbellIcon, BarsIcon, CalendarIcon, PersonIcon, ScalesIcon } from '../components/Icons'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
-import PeriodCompare from '../components/PeriodCompare'
-import SessionCard from '../components/SessionCard'
-import { plural } from '../lib/plural'
-import { sessionVolume } from '../lib/sets'
-import { confirmAction, tg } from '../lib/telegram'
+import StatsView from '../components/stats/StatsView'
+import TrainerTab from '../components/trainer/TrainerTab'
+import WeightView from '../components/weight/WeightView'
+import { tg } from '../lib/telegram'
 
-const INITIAL_LIMIT = 5
-const LIMIT = 5
+type Section = 'train' | 'stats' | 'body' | 'admin' | 'schedule'
 
-// Backend datetimes are UTC without 'Z'; appending 'Z' forces correct parsing.
-function utc(s: string) { return new Date(s.endsWith('Z') || s.includes('+') ? s : s + 'Z') }
-
-
-// ── Schedule helpers ────────────────────────────────────────────────────
-function toDateStr(d: Date): string {
-  const y = d.getUTCFullYear()
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
-  const day = String(d.getUTCDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-
-function slotUtcStr(dateStr: string, hour: number): string {
-  return `${dateStr}T${String(hour).padStart(2, '0')}:00:00`
-}
-
-const MSK = 'Europe/Moscow'
-
-function formatSlotLocal(utcStr: string): string {
-  const d = new Date(utcStr + 'Z')
-  const msk = new Date(d.toLocaleString('sv-SE', { timeZone: MSK }))
-  return `${String(msk.getHours()).padStart(2, '0')}:${String(msk.getMinutes()).padStart(2, '0')}`
-}
-
-function formatBookingFull(utcStr: string): string {
-  const d = new Date(utcStr + 'Z')
-  const msk = new Date(d.toLocaleString('sv-SE', { timeZone: MSK }))
-  const dateStr = d.toLocaleDateString('ru-RU', { timeZone: MSK, weekday: 'short', month: 'short', day: 'numeric' })
-  const timeStr = `${String(msk.getHours()).padStart(2, '0')}:${String(msk.getMinutes()).padStart(2, '0')}`
-  return `${dateStr}, ${timeStr}`
-}
-
-const today = new Date()
-const scheduleDays = Array.from({ length: 30 }, (_, i) => {
-  return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i))
-})
-
-// ── Component ───────────────────────────────────────────────────────────
+/** The app: four tabs under the menu — «тренировка», «статистика», «вес» and «тренер» for the
+ *  trainer or «запись» for a client — and the workout screens over them. */
 export default function Home() {
-  // Dashboard state
   const [user, setUser] = useState<User | null>(null)
-  const [sessions, setSessions] = useState<SessionsListResponse['sessions']>([])
-  const [hasMore, setHasMore] = useState(false)
-  const [offset, setOffset] = useState(0)
-  const [loadingMore, setLoadingMore] = useState(false)
-  const [visibleCount, setVisibleCount] = useState(1)
-  const [bwEntries, setBwEntries] = useState<BodyWeightEntry[]>([])
-  const [weightInput, setWeightInput] = useState('')
-  const [weightSaving, setWeightSaving] = useState(false)
-  const [weightError, setWeightError] = useState('')
-  const [prs, setPrs] = useState<ExercisePR[]>([])
-  const [selectedEx, setSelectedEx] = useState('')
-  const [favExercises, setFavExercises] = useState<Set<string>>(new Set())
-  const [showAllExercises, setShowAllExercises] = useState(false)
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [activeSection, setActiveSection] = useState('train')
-
-  // Schedule state
-  const [selectedDate, setSelectedDate] = useState<Date>(scheduleDays[0])
-  const [availability, setAvailability] = useState<AvailabilityResponse | null>(null)
-  const [myBookings, setMyBookings] = useState<Booking[]>([])
-  const [loadingSlots, setLoadingSlots] = useState(false)
-  const [bookingSlot, setBookingSlot] = useState<string | null>(null)
-  const [cancellingId, setCancellingId] = useState<number | null>(null)
-  const [scheduleError, setScheduleError] = useState<string | null>(null)
-
+  const [section, setSection] = useState<Section>('train')
   // Workout in progress: kept on the server, this is only what the screen shows
   const [live, setLive] = useState<Live | null>(null)
   const [liveView, setLiveView] = useState<null | 'start' | 'live'>(null)
-
-  // Admin state
-  const [adminDate, setAdminDate] = useState<Date>(scheduleDays[0])
-  const [adminSlots, setAdminSlots] = useState<AdminBookingSlot[]>([])
-  const [monthlyBookings, setMonthlyBookings] = useState<AdminBookingSlot[]>([])
-  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([])
-  const [adminMode, setAdminMode] = useState<'schedule' | 'clients'>('schedule')
-  const [selectedClient, setSelectedClient] = useState<{ id: number; name: string } | null>(null)
-  const [adminLoadingSlots, setAdminLoadingSlots] = useState(false)
-  const [adminPickingSlot, setAdminPickingSlot] = useState<string | null>(null)
-  const [adminSelectedUser, setAdminSelectedUser] = useState<number | ''>('')
-  const [adminBookingLoading, setAdminBookingLoading] = useState(false)
-  const [adminCancellingId, setAdminCancellingId] = useState<number | null>(null)
-  const [adminError, setAdminError] = useState<string | null>(null)
-
-  // Bumped when workouts change outside the train tab: it reloads the streak and the calendar
+  // Bumped when workouts change: the tabs reload what they show
   const [version, setVersion] = useState(0)
+  // «Записать клиента» / «Записаться на этот день» from the calendar
+  const [bookDay, setBookDay] = useState<string | null>(null)
 
-  // ── Effects ─────────────────────────────────────────────────────────
   useEffect(() => {
-    async function loadDashboard() {
-      const [u, s, bw, p] = await Promise.allSettled([
-        api.get<User>('/api/auth/me'),
-        api.get<SessionsListResponse>(`/api/sessions?limit=${INITIAL_LIMIT}&offset=0`),
-        api.get<BodyWeightEntry[]>('/api/bodyweight?limit=60'),
-        api.get<ExercisePR[]>('/api/stats/prs'),
-      ])
-      if (u.status === 'fulfilled') {
-        setUser(u.value)
-        setFavExercises(new Set(u.value.favorite_exercises))
-        if (u.value.is_admin) {
-          loadAdminUsers()
-          loadAdminSlots(adminDate)
-          loadMonthlyBookings()
-        }
-      }
-      if (s.status === 'fulfilled') {
-        setSessions(s.value.sessions)
-        setHasMore(s.value.has_more)
-        setOffset(INITIAL_LIMIT)
-      }
-      if (bw.status === 'fulfilled') setBwEntries(bw.value)
-      if (p.status === 'fulfilled') setPrs(p.value)
-      const failed = [u, s, bw, p].find(r => r.status === 'rejected')
-      if (failed?.status === 'rejected') {
-        setError(failed.reason instanceof Error ? failed.reason.message : 'API unavailable')
-      }
-      setLoading(false)
-    }
-    loadDashboard()
+    api.get<User>('/api/auth/me')
+      .then(setUser)
+      .catch(e => setError(e instanceof Error ? e.message : 'API недоступен'))
     loadLive()
-    loadMyBookings()
   }, [])
 
-
-
-  useEffect(() => { loadAvailability(selectedDate) }, [selectedDate])
-  useEffect(() => {
-    if (user?.is_admin) {
-      loadAdminSlots(adminDate)
-      loadAvailability(adminDate)
-    }
-  }, [adminDate])
-
-  // ── Dashboard logic ──────────────────────────────────────────────────
-
-  const totalVolume = Math.round(
-    sessions.filter(s => s.finished_at).reduce((sum, s) => sum + sessionVolume(s), 0)
-  )
-
-  async function refreshFirstPage() {
-    const data = await api.get<SessionsListResponse>(`/api/sessions?limit=${INITIAL_LIMIT}&offset=0`)
-    setSessions(data.sessions)
-    setHasMore(data.has_more)
-    setOffset(INITIAL_LIMIT)
-    setVisibleCount(1)
-    setVersion(v => v + 1)
-  }
-
-  async function loadMore() {
-    setLoadingMore(true)
-    try {
-      const data = await api.get<SessionsListResponse>(`/api/sessions?limit=${LIMIT}&offset=${offset}`)
-      setSessions(prev => [...prev, ...data.sessions])
-      setHasMore(data.has_more)
-      setOffset(o => o + LIMIT)
-    } finally {
-      setLoadingMore(false)
-    }
-  }
-
-  async function loadMoreVisible() {
-    const next = visibleCount + LIMIT
-    setVisibleCount(next)
-    if (next >= sessions.length && hasMore) {
-      await loadMore()
-    }
-  }
-
-  async function logWeight() {
-    const kg = parseFloat(weightInput)
-    if (isNaN(kg) || kg <= 0) { setWeightError('Введи корректный вес'); return }
-    setWeightError('')
-    setWeightSaving(true)
-    try {
-      const entry = await api.post<BodyWeightEntry>('/api/bodyweight', { weight_kg: kg })
-      setBwEntries(prev => [...prev, entry])
-      setWeightInput('')
-      tg?.HapticFeedback?.notificationOccurred('success')
-    } catch (e) {
-      setWeightError(e instanceof Error ? e.message : 'Error')
-    } finally {
-      setWeightSaving(false)
-    }
-  }
-
-  async function deleteWeight(entry: BodyWeightEntry) {
-    if (!(await confirmAction(`Удалить запись веса ${entry.weight_kg} кг? Это нельзя отменить.`))) return
-    await api.delete(`/api/bodyweight/${entry.id}`)
-    setBwEntries(prev => prev.filter(e => e.id !== entry.id))
-  }
-
-  // ── Workout in progress ──────────────────────────────────────────────
   async function loadLive() {
     try {
       setLive(await api.get<Live | null>('/api/live'))
@@ -227,8 +46,7 @@ export default function Home() {
     tg?.HapticFeedback?.impactOccurred('medium')
     const current = await api.get<Live | null>('/api/live').catch(() => live)
     setLive(current)
-    if (current) { setLiveView('live'); return }
-    setLiveView('start')
+    setLiveView(current ? 'live' : 'start')
   }
 
   function closeWorkout() {
@@ -236,9 +54,10 @@ export default function Home() {
     loadLive()
   }
 
-  async function workoutFinished() {
+  function workoutSaved() {
     setLive(null)
-    await workoutSaved()
+    setLiveView(null)
+    setVersion(v => v + 1)
   }
 
   /** «Удалить тренировку»: back to the start, as if it had never begun. */
@@ -247,187 +66,18 @@ export default function Home() {
     setLiveView(null)
   }
 
-  async function workoutSaved() {
-    setLiveView(null)
-    await Promise.allSettled([
-      refreshFirstPage(),
-      api.get<ExercisePR[]>('/api/stats/prs').then(setPrs),
-    ])
+  function book(day: string) {
+    setBookDay(day)
+    setSection(user?.is_admin ? 'admin' : 'schedule')
   }
 
-  async function loadMonthlyBookings() {
-    try {
-      const start = toDateStr(scheduleDays[0])
-      const end = toDateStr(scheduleDays[scheduleDays.length - 1])
-      const data = await api.get<AdminBookingSlot[]>(`/api/admin/bookings/monthly?start=${start}&end=${end}`)
-      setMonthlyBookings(data)
-    } catch { /* 403 for non-admin — silent */ }
-  }
-
-  async function loadAdminUsers() {
-    try {
-      const data = await api.get<AdminUser[]>('/api/admin/users')
-      setAdminUsers(data)
-    } catch { /* 403 for non-admin — silent */ }
-  }
-
-  async function loadAdminSlots(date: Date) {
-    setAdminLoadingSlots(true)
-    setAdminError(null)
-    try {
-      const data = await api.get<AdminBookingSlot[]>(`/api/admin/bookings?date=${toDateStr(date)}`)
-      setAdminSlots(data)
-    } catch (e) {
-      setAdminError(e instanceof Error ? e.message : 'Ошибка')
-    } finally {
-      setAdminLoadingSlots(false)
-    }
-  }
-
-  async function adminBook(utcStr: string) {
-    if (adminSelectedUser === '') return
-    setAdminBookingLoading(true)
-    setAdminError(null)
-    try {
-      await api.post('/api/admin/bookings', { user_id: adminSelectedUser, slot_time: utcStr + 'Z' })
-      setAdminPickingSlot(null)
-      setAdminSelectedUser('')
-      await loadAdminSlots(adminDate)
-      await loadMonthlyBookings()
-    } catch (e) {
-      setAdminError(e instanceof Error ? e.message : 'Ошибка')
-    } finally {
-      setAdminBookingLoading(false)
-    }
-  }
-
-  async function adminCancel(bookingId: number) {
-    setAdminCancellingId(bookingId)
-    setAdminError(null)
-    try {
-      await api.delete(`/api/admin/bookings/${bookingId}`)
-      await loadAdminSlots(adminDate)
-      await loadMonthlyBookings()
-    } catch (e) {
-      setAdminError(e instanceof Error ? e.message : 'Ошибка')
-    } finally {
-      setAdminCancellingId(null)
-    }
-  }
-
-  /** «Записать клиента» / «Записаться на этот день» from the calendar: the schedule of that day. */
-  function bookDay(day: string) {
-    const date = new Date(`${day}T00:00:00Z`)
-    if (user?.is_admin) {
-      setSelectedClient(null)
-      setAdminMode('schedule')
-      setAdminDate(date)
-      setActiveSection('admin')
-    } else {
-      setSelectedDate(date)
-      setActiveSection('schedule')
-    }
-  }
-
-  function toggleFav(name: string) {
-    setFavExercises(prev => {
-      const next = new Set(prev)
-      if (next.has(name)) next.delete(name)
-      else next.add(name)
-      api.put('/api/favorites', { exercises: [...next] }).catch(() => {})
-      return next
-    })
-  }
-
-  // ── Schedule logic ───────────────────────────────────────────────────
-  async function loadMyBookings() {
-    try {
-      const data = await api.get<Booking[]>('/api/bookings/my')
-      setMyBookings(data)
-    } catch { /* non-critical */ }
-  }
-
-  async function loadAvailability(date: Date) {
-    setLoadingSlots(true)
-    setScheduleError(null)
-    try {
-      const data = await api.get<AvailabilityResponse>(`/api/bookings/availability?date=${toDateStr(date)}`)
-      setAvailability(data)
-    } catch (e: unknown) {
-      setScheduleError(e instanceof Error ? e.message : 'Failed to load')
-    } finally {
-      setLoadingSlots(false)
-    }
-  }
-
-  async function handleBook(utcStr: string) {
-    setBookingSlot(utcStr)
-    setScheduleError(null)
-    try {
-      const booking = await api.post<Booking>('/api/bookings', { slot_time: utcStr + 'Z' })
-      setMyBookings(prev => [...prev, booking])
-      await loadAvailability(selectedDate)
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'Error'
-      setScheduleError(msg.includes('409') ? 'This slot was just taken. Pick another time.' : msg)
-      if (msg.includes('409')) await loadAvailability(selectedDate)
-    } finally {
-      setBookingSlot(null)
-    }
-  }
-
-  async function handleCancelSlot(bookingId: number) {
-    setCancellingId(bookingId)
-    setScheduleError(null)
-    try {
-      await api.delete(`/api/bookings/${bookingId}`)
-      setMyBookings(prev => prev.filter(b => b.id !== bookingId))
-      await loadAvailability(selectedDate)
-    } catch (e: unknown) {
-      setScheduleError(e instanceof Error ? e.message : 'Error')
-    } finally {
-      setCancellingId(null)
-    }
-  }
-
-  const slots = availability
-    ? Array.from(
-        { length: availability.working_hours_end - availability.working_hours_start },
-        (_, i) => {
-          const hour = availability.working_hours_start + i
-          const utcStr = slotUtcStr(availability.date, hour)
-          const isTaken = availability.booked_slots.includes(utcStr)
-          const myBooking = myBookings.find(b => b.slot_time.startsWith(utcStr.slice(0, 16))) ?? null
-          return { utcStr, isTaken, myBooking }
-        }
-      )
-    : []
-
-  const bookingsByDate = useMemo(() => {
-    const map = new Map<string, AdminBookingSlot[]>()
-    monthlyBookings.forEach(b => {
-      const key = b.slot_time.slice(0, 10)
-      if (!map.has(key)) map.set(key, [])
-      map.get(key)!.push(b)
-    })
-    return map
-  }, [monthlyBookings])
-
-  // ── Derived chart data ───────────────────────────────────────────────
-  if (loading) return (
-    <div className="screen-state"><p className="hint">Загрузка...</p></div>
-  )
-
-  const currentWeight = bwEntries[bwEntries.length - 1]
-
-  const bwChart = bwEntries.map(e => ({
-    date: utc(e.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, month: 'short', day: 'numeric' }),
-    weight: e.weight_kg,
-  }))
+  const isTrainer = user?.is_admin ?? false
 
   return (
     <div className="page command-page">
-      {liveView === 'start' && user && (
+      {!user && (error ? <p className="t-err" role="alert">API недоступен: {error}</p> : <p className="t-s">Загрузка…</p>)}
+
+      {user && liveView === 'start' && (
         <LiveStart
           me={{ id: user.id, first_name: user.first_name }}
           isTrainer={user.is_admin}
@@ -436,481 +86,44 @@ export default function Home() {
           onClose={closeWorkout}
         />
       )}
-      {liveView === 'live' && live && user && (
+      {user && liveView === 'live' && live && (
         <LiveWorkout
           initial={live}
           meId={user.id}
           onClose={closeWorkout}
-          onFinished={workoutFinished}
+          onFinished={workoutSaved}
           onDeleted={workoutDeleted}
         />
       )}
 
-      {error && (
-        <div className="app-alert">
-          <strong>API недоступен</strong>
-          <span>{error}</span>
-        </div>
+      {user && !liveView && section === 'train' && (
+        <TrainTab user={user} live={live} version={version} onStart={openWorkout} onBook={book} />
+      )}
+      {user && !liveView && section === 'stats' && <StatsView key={version} apiPrefix="/api" title="Статистика" />}
+      {user && !liveView && section === 'body' && (
+        <WeightView apiPrefix="/api" title="Вес" canAdd onChanged={() => setVersion(v => v + 1)} />
+      )}
+      {user && !liveView && section === 'admin' && isTrainer && <TrainerTab key={bookDay ?? ''} meId={user.id} bookDay={bookDay} />}
+      {user && !liveView && section === 'schedule' && !isTrainer && (
+        <BookingTab key={bookDay ?? ''} trainerName={user.trainer_name ?? null} bookDay={bookDay} />
       )}
 
-      {/* ── Train tab ───────────────────────────────────────────────── */}
-      {activeSection === 'train' && user && !liveView && (
-        <TrainTab user={user} live={live} version={version} onStart={openWorkout} onBook={bookDay} />
-      )}
-
-      {/* ── Stats tab ───────────────────────────────────────────────── */}
-      {activeSection === 'stats' && (
-        <section className="content-section">
-          <div className="section-heading">
-            <h2>Последние тренировки</h2>
-            <span>{totalVolume.toLocaleString('ru-RU')} кг</span>
-          </div>
-          {sessions.length === 0 ? (
-            <div className="empty-panel">
-              <strong>Тренировок пока нет</strong>
-              <p>Начни первую тренировку и центр управления оживёт.</p>
-            </div>
-          ) : (
-            <>
-              {sessions.slice(0, visibleCount).map(s => (
-                <SessionCard
-                  key={s.id}
-                  session={s}
-                  onDeleted={() => { setSessions(prev => prev.filter(x => x.id !== s.id)); setVersion(v => v + 1) }}
-                  onUpdated={updated => { setSessions(prev => prev.map(x => x.id === updated.id ? updated : x)); setVersion(v => v + 1) }}
-                />
-              ))}
-              <div style={{ display: 'flex', gap: 8 }}>
-                {(visibleCount < sessions.length || hasMore) && (
-                  <button className="btn btn-ghost btn-sm mt-8" style={{ flex: 1 }} onClick={loadMoreVisible} disabled={loadingMore}>
-                    {loadingMore ? 'Загружаю...' : 'Загрузить ещё'}
-                  </button>
-                )}
-                {visibleCount > 1 && (
-                  <button className="btn btn-ghost btn-sm mt-8" style={{ flex: 1 }} onClick={() => setVisibleCount(1)}>
-                    Свернуть
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-
-          <div className="section-heading" style={{ marginTop: 20 }}>
-            <h2>Статистика</h2>
-            <span>{prs.length} {plural(prs.length, ['упражнение', 'упражнения', 'упражнений'])}</span>
-          </div>
-          {prs.length === 0 ? (
-            <div className="empty-panel">
-              <strong>Статистики пока нет</strong>
-              <p>Завершите тренировку для разблокировки графиков прогресса.</p>
-            </div>
-          ) : (() => {
-            const hasFavs = favExercises.size > 0
-            const visiblePrs = hasFavs && !showAllExercises
-              ? prs.filter(pr => favExercises.has(pr.name))
-              : prs
-            const hiddenCount = prs.length - visiblePrs.length
-            return (
-              <>
-                <div className="pr-list">
-                  {visiblePrs.map(pr => (
-                    <button
-                      key={pr.name}
-                      className={`pr-row ${selectedEx === pr.name ? 'is-selected' : ''}`}
-                      onClick={() => setSelectedEx(pr.name)}
-                    >
-                      <span>{pr.name}</span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <strong>{pr.max_weight} кг</strong>
-                        <span
-                          role="checkbox"
-                          aria-checked={favExercises.has(pr.name)}
-                          aria-label="В избранное"
-                          style={{ display: 'flex', color: favExercises.has(pr.name) ? 'var(--accent)' : 'var(--hint)', cursor: 'pointer' }}
-                          onClick={e => { e.stopPropagation(); toggleFav(pr.name) }}
-                        >
-                          <CheckboxIcon on={favExercises.has(pr.name)} size={20} />
-                        </span>
-                      </div>
-                    </button>
-                  ))}
-                </div>
-                {hasFavs && (
-                  <button className="btn btn-ghost btn-sm mt-8" style={{ fontSize: 12 }} onClick={() => setShowAllExercises(v => !v)}>
-                    {showAllExercises ? 'Скрыть лишние' : `Все упражнения (ещё ${hiddenCount})`}
-                  </button>
-                )}
-                {selectedEx && <ExerciseProgressChart apiPrefix="/api" exerciseName={selectedEx} />}
-              </>
-            )
-          })()}
-
-          <div className="section-heading" style={{ marginTop: 24 }}>
-            <h2>Сравнение периодов</h2>
-          </div>
-          <PeriodCompare apiPrefix="/api" />
-        </section>
-      )}
-
-      {/* ── Body tab ────────────────────────────────────────────────── */}
-      {activeSection === 'body' && (
-        <section className="content-section">
-          <div className="section-heading">
-            <h2>Вес тела</h2>
-            {currentWeight && <span>{currentWeight.weight_kg} кг</span>}
-          </div>
-          <div className="metric-grid">
-            {currentWeight && (
-              <div className="stat-tile">
-                <span className="stat-tile__label">Текущий</span>
-                <span className="stat-tile__value stat-tile__value--accent">{currentWeight.weight_kg} кг</span>
-              </div>
-            )}
-            {bwEntries.length >= 2 && (() => {
-              const diff = +(bwEntries[bwEntries.length - 1].weight_kg - bwEntries[0].weight_kg).toFixed(1)
-              return (
-                <div className="stat-tile">
-                  <span className="stat-tile__label">Изменение</span>
-                  <span className={`stat-tile__value ${diff <= 0 ? 'stat-tile__value--green' : 'stat-tile__value--accent'}`}>
-                    {diff > 0 ? '+' : ''}{diff} кг
-                  </span>
-                </div>
-              )
-            })()}
-          </div>
-          <div className="card compact-form">
-            <input
-              type="number" className="form-input" value={weightInput}
-              onChange={e => setWeightInput(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && logWeight()}
-              placeholder="75.5" step="0.1" min="20" max="300" inputMode="decimal"
-            />
-            <button className="btn btn-primary btn-sm" onClick={logWeight} disabled={weightSaving}>
-              {weightSaving ? '...' : 'Добавить'}
-            </button>
-          </div>
-          {weightError && <p className="form-error">{weightError}</p>}
-          {bwChart.length > 1 && (
-            <div className="card">
-              <Chart data={bwChart} xKey="date" yKey="weight" unit=" кг" color="var(--accent)" />
-            </div>
-          )}
-          {bwEntries.length > 0 && (
-            <div className="card">
-              <h3 className="mb-8">История</h3>
-              {[...bwEntries].reverse().slice(0, 10).map(e => (
-                <div key={e.id} className="flex-between" style={{ padding: '6px 0', borderBottom: '1px solid var(--border)' }}>
-                  <span className="hint" style={{ fontSize: 13 }}>
-                    {utc(e.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'short' })}
-                  </span>
-                  <span style={{ fontWeight: 600 }}>{e.weight_kg} кг</span>
-                  <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px', fontSize: 12 }} aria-label="Удалить замер" onClick={() => deleteWeight(e)}><CloseIcon size={14} /></button>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ── Schedule tab ────────────────────────────────────────────── */}
-      {!user?.is_admin && activeSection === 'schedule' && (
-        <section className="content-section">
-          <div className="section-heading">
-            <h2>Записаться</h2>
-            {myBookings.length > 0 && <span>{myBookings.length} записей</span>}
-          </div>
-
-          <div className="schedule-calendar-header">
-            {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <span key={d}>{d}</span>)}
-          </div>
-          <div className="schedule-calendar-grid">
-            {Array.from({ length: (scheduleDays[0].getUTCDay() + 6) % 7 }, (_, i) => <div key={`e${i}`} />)}
-            {scheduleDays.map(d => {
-              const dateKey = toDateStr(d)
-              const active = dateKey === toDateStr(selectedDate)
-              const hasMyBooking = myBookings.some(b => b.slot_time.startsWith(dateKey))
-              return (
-                <button
-                  key={dateKey}
-                  onClick={() => setSelectedDate(d)}
-                  className={`schedule-cal-btn${active ? ' schedule-cal-btn--active' : ''}`}
-                >
-                  <span className="schedule-cal-btn__num">{d.getUTCDate()}</span>
-                  {hasMyBooking && <span className="schedule-cal-dot" />}
-                </button>
-              )
-            })}
-          </div>
-
-          {scheduleError && <div className="schedule-error">{scheduleError}</div>}
-
-          <p className="schedule-section-label">
-            {selectedDate.toLocaleDateString('ru-RU', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}
-          </p>
-
-          {loadingSlots ? (
-            <div className="schedule-slot-grid">
-              {Array.from({ length: 9 }).map((_, i) => (
-                <div key={i} className="skeleton" style={{ height: 52 }} />
-              ))}
-            </div>
-          ) : (
-            <div className="schedule-slot-grid">
-              {slots.map(slot => {
-                const isMine = slot.myBooking !== null
-                const isBooking = bookingSlot === slot.utcStr
-                const isCancelling = isMine && cancellingId === slot.myBooking?.id
-                const disabled = (slot.isTaken && !isMine) || !!bookingSlot || !!cancellingId
-                let cls = 'schedule-slot'
-                if (isMine) cls += ' schedule-slot--mine'
-                else if (slot.isTaken) cls += ' schedule-slot--taken'
-                return (
-                  <button
-                    key={slot.utcStr}
-                    className={cls}
-                    disabled={disabled && !isMine}
-                    onClick={() => isMine ? handleCancelSlot(slot.myBooking!.id) : handleBook(slot.utcStr)}
-                  >
-                    {isBooking || isCancelling ? (
-                      <span className="schedule-slot__sub">…</span>
-                    ) : (
-                      <>
-                        <span>{formatSlotLocal(slot.utcStr)}</span>
-                        {isMine && <span className="schedule-slot__sub">Отменить</span>}
-                        {slot.isTaken && !isMine && <span className="schedule-slot__sub">Занято</span>}
-                      </>
-                    )}
-                  </button>
-                )
-              })}
-              {slots.length === 0 && (
-                <p className="hint" style={{ gridColumn: '1/-1', padding: '12px 0' }}>Нет доступных слотов на этот день.</p>
-              )}
-            </div>
-          )}
-
-          {myBookings.length > 0 && (
-            <div className="schedule-bookings">
-              <p className="schedule-section-label">Мои записи</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {myBookings.map(b => (
-                  <div key={b.id} className="card schedule-booking-row">
-                    <span>{formatBookingFull(b.slot_time)}</span>
-                    <button className="schedule-cancel-btn" onClick={() => handleCancelSlot(b.id)} disabled={cancellingId === b.id}>
-                      {cancellingId === b.id ? '…' : 'Отменить'}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* ── Admin tab ───────────────────────────────────────────────── */}
-      {user?.is_admin && activeSection === 'admin' && (
-        <section className="content-section">
-          <div className="admin-mode-tabs">
-            <button
-              className={adminMode === 'schedule' ? 'is-active' : ''}
-              onClick={() => { setAdminMode('schedule'); setSelectedClient(null) }}
-            >Расписание</button>
-            <button
-              className={adminMode === 'clients' ? 'is-active' : ''}
-              onClick={() => setAdminMode('clients')}
-            >Клиенты</button>
-          </div>
-
-          {adminMode === 'clients' && selectedClient && (
-            <ClientPortfolio
-              clientId={selectedClient.id}
-              clientName={selectedClient.name}
-              onBack={() => setSelectedClient(null)}
-            />
-          )}
-
-          {adminMode === 'clients' && !selectedClient && (
-            <>
-              <div className="section-heading"><h2>Клиенты ({adminUsers.length})</h2></div>
-              {adminUsers.length === 0 && (
-                <div className="card"><p className="hint">Пока нет клиентов</p></div>
-              )}
-              {adminUsers.map(u => (
-                <div
-                  key={u.id}
-                  className="client-list-row"
-                  onClick={() => setSelectedClient({ id: u.id, name: u.first_name })}
-                >
-                  <div>
-                    <div className="client-list-row__name">{u.first_name}</div>
-                    <div className="client-list-row__sub">{u.username ? `@${u.username}` : `id ${u.id}`}</div>
-                  </div>
-                  <span className="client-list-row__chev" aria-hidden="true"><ForwardIcon size={18} /></span>
-                </div>
-              ))}
-            </>
-          )}
-
-          {adminMode === 'schedule' && (
-          <div>
-          <div className="section-heading">
-            <h2>Расписание</h2>
-          </div>
-
-          <div className="schedule-calendar-header">
-            {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(d => <span key={d}>{d}</span>)}
-          </div>
-          <div className="schedule-calendar-grid">
-            {Array.from({ length: (scheduleDays[0].getUTCDay() + 6) % 7 }, (_, i) => <div key={`e${i}`} />)}
-            {scheduleDays.map(d => {
-              const dateKey = toDateStr(d)
-              const active = dateKey === toDateStr(adminDate)
-              const dayBookings = bookingsByDate.get(dateKey) ?? []
-              return (
-                <button
-                  key={dateKey}
-                  onClick={() => { setAdminDate(d); setAdminPickingSlot(null) }}
-                  className={`schedule-cal-btn${active ? ' schedule-cal-btn--active' : ''}`}
-                >
-                  <span className="schedule-cal-btn__num">{d.getUTCDate()}</span>
-                  {dayBookings.map(b => (
-                    <span key={b.booking_id} className="schedule-cal-entry">
-                      {formatSlotLocal(b.slot_time)} {b.username ? `@${b.username}` : b.first_name.slice(0, 6)}
-                    </span>
-                  ))}
-                </button>
-              )
-            })}
-          </div>
-
-          {adminError && <div className="schedule-error">{adminError}</div>}
-
-          <p className="schedule-section-label">
-            {adminDate.toLocaleDateString('ru-RU', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}
-          </p>
-
-          {adminLoadingSlots ? (
-            <div className="schedule-slot-grid">
-              {Array.from({ length: 9 }).map((_, i) => (
-                <div key={i} className="skeleton" style={{ height: 52 }} />
-              ))}
-            </div>
-          ) : (
-            <>
-              {availability && (
-                <div className="schedule-slot-grid">
-                  {Array.from(
-                    { length: availability.working_hours_end - availability.working_hours_start },
-                    (_, i) => {
-                      const hour = availability.working_hours_start + i
-                      const utcStr = slotUtcStr(toDateStr(adminDate), hour)
-                      const booked = adminSlots.find(s => s.slot_time.startsWith(utcStr.slice(0, 16)))
-                      const isCancelling = booked ? adminCancellingId === booked.booking_id : false
-                      const isPicking = adminPickingSlot === utcStr
-
-                      if (booked) {
-                        return (
-                          <button
-                            key={utcStr}
-                            className="schedule-slot schedule-slot--mine"
-                            disabled={isCancelling}
-                            onClick={() => adminCancel(booked.booking_id)}
-                          >
-                            {isCancelling ? (
-                              <span className="schedule-slot__sub">…</span>
-                            ) : (
-                              <>
-                                <span>{formatSlotLocal(utcStr)}</span>
-                                <span className="schedule-slot__sub">{booked.username ? `@${booked.username}` : booked.first_name}</span>
-                              </>
-                            )}
-                          </button>
-                        )
-                      }
-
-                      return (
-                        <button
-                          key={utcStr}
-                          className={`schedule-slot${isPicking ? ' schedule-slot--mine' : ''}`}
-                          onClick={() => { setAdminPickingSlot(isPicking ? null : utcStr); setAdminSelectedUser('') }}
-                        >
-                          <span>{formatSlotLocal(utcStr)}</span>
-                          {isPicking && <span className="schedule-slot__sub">выбери клиента ниже</span>}
-                        </button>
-                      )
-                    }
-                  )}
-                </div>
-              )}
-
-              {adminPickingSlot && (
-                <div className="card" style={{ marginTop: 12, padding: '14px 16px' }}>
-                  <p className="hint" style={{ marginBottom: 8, fontSize: 12 }}>Запись на {formatSlotLocal(adminPickingSlot)}</p>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <select
-                      className="form-input"
-                      value={adminSelectedUser}
-                      onChange={e => setAdminSelectedUser(e.target.value === '' ? '' : Number(e.target.value))}
-                      style={{ flex: 1 }}
-                    >
-                      <option value="">— выбери клиента —</option>
-                      {adminUsers.map(u => (
-                        <option key={u.id} value={u.id}>
-                          {u.first_name}{u.username ? ` (@${u.username})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      className="btn btn-primary btn-sm"
-                      style={{ width: 'auto', padding: '0 16px' }}
-                      onClick={() => adminBook(adminPickingSlot)}
-                      disabled={adminSelectedUser === '' || adminBookingLoading}
-                    >
-                      {adminBookingLoading ? '…' : 'Записать'}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-
-          {adminSlots.length > 0 && (
-            <div style={{ marginTop: 16 }}>
-              <p className="schedule-section-label">Записи на день</p>
-              {adminSlots.map(s => (
-                <div key={s.booking_id} className="card schedule-booking-row" style={{ marginBottom: 8 }}>
-                  <div>
-                    <span>{formatSlotLocal(s.slot_time)}</span>
-                    <span className="hint" style={{ marginLeft: 8, fontSize: 12 }}>{s.first_name}{s.username ? ` (@${s.username})` : ''}</span>
-                  </div>
-                  <button className="schedule-cancel-btn" onClick={() => adminCancel(s.booking_id)} disabled={adminCancellingId === s.booking_id}>
-                    {adminCancellingId === s.booking_id ? '…' : 'Отменить'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-          </div>
-          )}
-        </section>
-      )}
-
-      {/* ── Bottom tab nav: icons only, the words are for screen readers ── */}
+      {/* Icons only, the words are for screen readers */}
       <nav className="command-nav" aria-label="Разделы">
-        {[
-          { section: 'train', label: 'тренировка', Icon: BarbellIcon },
-          { section: 'stats', label: 'статистика', Icon: BarsIcon },
-          { section: 'body', label: 'вес', Icon: ScalesIcon },
-          user?.is_admin
-            ? { section: 'admin', label: 'тренер', Icon: PersonIcon }
-            : { section: 'schedule', label: 'запись', Icon: CalendarIcon },
-        ].map(({ section, label, Icon }) => (
+        {([
+          { id: 'train', label: 'тренировка', Icon: BarbellIcon },
+          { id: 'stats', label: 'статистика', Icon: BarsIcon },
+          { id: 'body', label: 'вес', Icon: ScalesIcon },
+          isTrainer
+            ? { id: 'admin', label: 'тренер', Icon: PersonIcon }
+            : { id: 'schedule', label: 'запись', Icon: CalendarIcon },
+        ] satisfies { id: Section; label: string; Icon: typeof BarbellIcon }[]).map(({ id, label, Icon }) => (
           <button
-            key={section}
+            key={id}
             type="button"
             aria-label={label}
-            aria-current={activeSection === section ? 'page' : undefined}
-            onClick={() => setActiveSection(section)}
+            aria-current={section === id ? 'page' : undefined}
+            onClick={() => { setBookDay(null); setSection(id) }}
           ><Icon size={28} /></button>
         ))}
       </nav>

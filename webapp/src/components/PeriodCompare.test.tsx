@@ -1,26 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { mockApi, requestedUrls } from '../test/mockApi'
-import ExerciseProgressChart from './ExerciseProgressChart'
 import PeriodCompare from './PeriodCompare'
 
-// The athlete's own stats tab uses the same components with the '/api' prefix.
-
-describe('ExerciseProgressChart', () => {
-  it("loads the athlete's own progress from /api", async () => {
-    const fetchMock = mockApi({
-      '/api/stats/exercise/%D0%9F%D1%80%D0%B8%D1%81%D0%B5%D0%B4': {
-        exercise_name: 'Присед',
-        data: [{ date: '2026-09-10T10:00:00', max_weight: 100 }],
-      },
-    })
-    render(<ExerciseProgressChart apiPrefix="/api" exerciseName="Присед" />)
-
-    expect(await screen.findByText('Присед — прогресс')).toBeTruthy()
-    expect(screen.getByText(/нужны хотя бы две тренировки/)).toBeTruthy()
-    expect(requestedUrls(fetchMock)).toEqual(['/api/stats/exercise/%D0%9F%D1%80%D0%B8%D1%81%D0%B5%D0%B4'])
-  })
-})
+// The athlete's own stats use the same component as the trainer's view of a client, with '/api'.
 
 describe('PeriodCompare', () => {
   it("compares the athlete's own periods via /api", async () => {

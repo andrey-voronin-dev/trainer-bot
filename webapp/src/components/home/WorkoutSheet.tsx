@@ -8,13 +8,15 @@ interface Props {
   session: WorkoutSession
   title: string  // «Силовая · Ноги + пресс»
   day: string
+  /** Where the workout is edited: '/api' for your own, '/api/admin/clients/{id}' for a client's. */
+  apiPrefix?: string
   onChanged: () => void
   onClose: () => void
 }
 
 /** A whole workout from the calendar (TR01, CL01): «02.10 · 1:20 · 19 подходов», each exercise
  *  with its sets; boxing and other — their text. «Изменить» opens the editor of the workout. */
-export default function WorkoutSheet({ session, title, day, onChanged, onClose }: Props) {
+export default function WorkoutSheet({ session, title, day, apiPrefix = '/api', onChanged, onClose }: Props) {
   const [editing, setEditing] = useState(false)
   const { meta, lines } = workoutDetails(session, day)
 
@@ -24,6 +26,7 @@ export default function WorkoutSheet({ session, title, day, onChanged, onClose }
         <div className="t-sheet__body">
           <SessionCard
             session={session}
+            apiPrefix={apiPrefix}
             startEditing
             onDone={() => setEditing(false)}
             onUpdated={onChanged}

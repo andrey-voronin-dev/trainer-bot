@@ -10,7 +10,9 @@
 
   --text:     #EDE7DB;
   --hint:     #8F8A80;
-  --dim:      #4A4D55;  /* days of another month in the calendar */
+  --dim:      #4A4D55;  /* days of another month in the calendar, hours already gone */
+  --led-on:   #5C5850;  /* a lit grey light: a weight measure */
+  --led-off:  #1C1D20;  /* an unlit light behind */
   --accent:   #FFB23F;  /* amber: you and the main action */
   --on-accent:#111214;
   --green:    #5BE38A;  /* recorded, ready, «записать» — and nothing else */
@@ -113,7 +115,6 @@ h2 { font-size: 1.15rem; font-weight: 600; }
 h3 { font-size: 1rem; font-weight: 600; }
 
 .hint { color: var(--hint); font-size: 14px; }
-.text-center { text-align: center; }
 
 /* ── Buttons ─────────────────────────────────────────────── */
 .btn {
@@ -157,20 +158,6 @@ h3 { font-size: 1rem; font-weight: 600; }
 }
 .card:active { border-color: var(--accent); }
 
-/* ── Stat tile (big number blocks) ───────────────────────── */
-.stat-tile {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.stat-tile__label { font-size: 11px; font-weight: 600; color: var(--hint); }
-.stat-tile__value { font-size: 1.5rem; font-weight: 700; color: var(--text); }
-.stat-tile__value--accent { color: var(--accent); }
-.stat-tile__value--green  { color: var(--green); }
-
 /* ── Forms ───────────────────────────────────────────────── */
 .form-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
 .form-label { font-size: 12px; font-weight: 600; color: var(--hint); }
@@ -190,14 +177,10 @@ h3 { font-size: 1rem; font-weight: 600; }
 }
 .form-input::placeholder { color: var(--hint); opacity: 0.7; }
 
-/* ── Grid helpers ────────────────────────────────────────── */
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-
 /* ── Spacing helpers ─────────────────────────────────────── */
 .flex-between { display: flex; justify-content: space-between; align-items: center; }
-.mt-8  { margin-top: 8px; }  .mt-12 { margin-top: 12px; }  .mt-16 { margin-top: 16px; }
-.mb-8  { margin-bottom: 8px; }.mb-12 { margin-bottom: 12px; }.mb-16 { margin-bottom: 16px; }
+.mt-8  { margin-top: 8px; }    
+.mb-8  { margin-bottom: 8px; }
 
 /* ── Badge / pill ────────────────────────────────────────── */
 .badge {
@@ -210,93 +193,10 @@ h3 { font-size: 1rem; font-weight: 600; }
 
 .badge-orange { background: var(--selected);  color: var(--accent2); }
 
-/* ── Loading shimmer ─────────────────────────────────────── */
-.skeleton {
-  background: var(--press);
-}
-
-/* Command Center */
-.screen-state {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-}
-
-.app-alert {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--accent);
-  background: var(--selected);
-  color: var(--text);
-}
-
-.app-alert strong {
-  color: var(--accent);
-  font-size: 12px;
-}
-
-.app-alert span {
-  color: var(--hint);
-  font-size: 12px;
-  line-height: 1.35;
-}
-
+/* The page under the menu */
 .command-page {
   max-width: 430px;
   padding: 16px 16px calc(var(--nav-h) + 32px);
-}
-
-/* ── Idle info grid (command center, no active session) ──────── */
-.idle-info-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.idle-stat {
-  padding: 10px 10px 8px;
-  border: 1px solid transparent;
-  background: var(--press);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.idle-stat span {
-  display: block;
-  color: var(--hint);
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.idle-stat strong {
-  font-size: 15px;
-  font-weight: 800;
-  line-height: 1.2;
-  overflow-wrap: break-word;
-  word-break: break-word;
-}
-
-.idle-stat em {
-  font-style: normal;
-  color: var(--hint);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.idle-stat--wide {
-  grid-column: 1 / -1;
-}
-
-.idle-stat--wide strong {
-  white-space: normal;
-  font-size: 13px;
 }
 
 /* Bottom menu, variant 4 of the canvas: segment icons only (the words are in aria-label),
@@ -332,359 +232,11 @@ h3 { font-size: 1rem; font-weight: 600; }
 
 .command-nav svg { display: block; }
 
-.content-section {
-  position: relative;
-  overflow: hidden;
-  padding: 14px;
-  margin-bottom: 14px;
-  border: 1px solid transparent;
-  background: transparent;
-  isolation: isolate;
-}
-
-.content-section > * {
-  position: relative;
-  z-index: 1;
-}
-
-.section-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.section-heading h2 {
-  font-size: 15px;
-}
-
-.section-heading span {
-  color: var(--hint);
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.empty-panel {
-  padding: 18px;
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-}
-
-.empty-panel strong {
-  display: block;
-  margin-bottom: 5px;
-}
-
-.empty-panel p {
-  color: var(--hint);
-  font-size: 13px;
-}
-
-.metric-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
-.compact-form {
-  display: grid;
-  grid-template-columns: 1fr 74px;
-  gap: 8px;
-  align-items: center;
-}
-
-.compact-form .btn {
-  width: 100%;
-}
-
 .form-error {
   margin: -2px 0 10px;
   color: var(--accent);
   font-size: 13px;
 }
-
-.pr-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.pr-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  align-items: center;
-  padding: 12px 13px;
-  border: 1px solid var(--border);
-  background: var(--bg-card);
-  color: var(--text);
-  text-align: left;
-}
-
-.pr-row.is-selected {
-  border-color: var(--accent);
-}
-
-.pr-row span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.pr-row strong {
-  flex-shrink: 0;
-  color: var(--accent2);
-  font-size: 13px;
-}
-
-.pr-row em {
-  color: var(--hint);
-  font-style: normal;
-  font-weight: 700;
-}
-
-/* ── Schedule page ───────────────────────────────────────── */
-
-.schedule-calendar-header {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-  margin-bottom: 4px;
-  text-align: center;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--hint);
-}
-
-.schedule-calendar-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
-  margin-bottom: 16px;
-}
-
-.schedule-cal-btn {
-  min-height: 44px;
-  height: auto;
-  padding: 5px 3px 6px;
-  border: none;
-  background: var(--bg-card);
-  color: var(--hint);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.15s, color 0.15s;
-}
-.schedule-cal-btn__num {
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.1;
-}
-.schedule-cal-entry {
-  font-size: 8.5px;
-  line-height: 1.35;
-  color: var(--accent);
-  width: 100%;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.schedule-cal-btn--active .schedule-cal-entry { color: var(--text); }
-.schedule-cal-dot {
-  width: 5px;
-  height: 5px;
-  background: var(--accent);
-  margin-top: 2px;
-  flex-shrink: 0;
-}
-.schedule-cal-btn--active .schedule-cal-dot { background: var(--on-accent); }
-.schedule-cal-btn--active {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.schedule-section-label {
-  font-size: 14px;
-  color: var(--hint);
-  font-weight: 600;
-  margin-bottom: 10px;
-}
-
-.schedule-slot-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.schedule-slot {
-  padding: 10px 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  font-size: 15px;
-  font-weight: 700;
-  border: 1px solid transparent;
-  background: var(--bg-card);
-  color: var(--text);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.15s;
-}
-.schedule-slot--mine {
-  background: var(--done);
-  color: var(--green);
-  border-color: var(--green);
-}
-.schedule-slot--taken {
-  background: var(--bg-card);
-  color: var(--hint);
-  border-color: transparent;
-  opacity: 0.45;
-  cursor: default;
-}
-.schedule-slot__sub { font-size: 10px; font-weight: 600; }
-
-.schedule-error {
-  margin: 0 0 12px;
-  padding: 10px 14px;
-  background: var(--view);
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  font-size: 13px;
-}
-
-.schedule-bookings { padding-top: 24px; }
-
-.schedule-booking-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 12px 14px;
-}
-.schedule-booking-row span { font-size: 14px; font-weight: 600; }
-
-.schedule-cancel-btn {
-  background: var(--selected);
-  color: var(--accent);
-  border: none;
-  padding: 5px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: opacity 0.15s;
-  -webkit-tap-highlight-color: transparent;
-}
-.schedule-cancel-btn:disabled { opacity: 0.5; cursor: default; }
-
-/* ── Недельный столбчатый график (Центр управления IDLE) ─── */
-.week-chart {
-  display: flex;
-  gap: 4px;
-  height: 72px;
-  align-items: stretch;
-}
-
-.week-bar-col {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  gap: 4px;
-}
-
-.week-bar-track {
-  flex: 1;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-}
-
-.week-bar-fill {
-  width: 100%;
-  background: var(--press);
-  transition: height 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-  min-height: 3px;
-}
-
-.week-bar-fill--active {
-  background: var(--accent);
-}
-
-.week-bar-label {
-  font-size: 9px;
-  font-weight: 700;
-  color: var(--hint);
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-/* Admin: client list + portfolio header ---------------------- */
-.admin-mode-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 4px;
-  background: var(--bg-input);
-  margin-bottom: 14px;
-}
-.admin-mode-tabs button {
-  background: transparent;
-  border: none;
-  padding: 8px 0;
-  color: var(--hint);
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-.admin-mode-tabs button.is-active {
-  background: var(--selected);
-  color: var(--accent);
-}
-
-.client-list-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  margin-bottom: 8px;
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-.client-list-row:hover { border-color: var(--accent); }
-.client-list-row__name { font-weight: 700; font-size: 14px; }
-.client-list-row__sub { color: var(--hint); font-size: 12px; margin-top: 2px; }
-.client-list-row__chev { color: var(--hint); font-size: 18px; }
-
-.client-portfolio-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-}
-
-/* ════════════════════════════════════════════════════════════
-   Тренировка по подходам (экран «live»)
-   Пользуются одной рукой между подходами: всё, что нажимают,
-   не ниже 48px, главное — в нижней половине экрана.
-   ════════════════════════════════════════════════════════════ */
 
 /* Карточка завершённой тренировки: упражнения по подходам */
 .session-ex { padding: 6px 0; }
@@ -744,15 +296,12 @@ h3 { font-size: 1rem; font-weight: 600; }
    ════════════════════════════════════════════════════════════ */
 
 /* Small things: buttons, fields, chips, cells */
-.btn, .form-input, .badge, .schedule-cal-btn, .schedule-slot, .schedule-cancel-btn,
-.admin-mode-tabs, .admin-mode-tabs button, .client-list-row, .live-kind, .session-edit-ex {
+.btn, .form-input, .badge, .live-kind, .session-edit-ex {
   clip-path: var(--cut4);
 }
 
 /* Blocks: cards, panels, rows with content */
-.card, .stat-tile, .empty-panel, .pr-row, .idle-stat,
-.app-alert, .schedule-error,
-.client-portfolio-header {
+.card {
   clip-path: var(--cut6);
 }
 

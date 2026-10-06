@@ -47,7 +47,7 @@ function deltaColor(diff: number): string {
 const tdL = { padding: '7px 8px', color: 'var(--hint)', fontSize: 12 } as const
 const tdV = { padding: '7px 8px', textAlign: 'center' as const, fontWeight: 600 }
 const tdD = { padding: '7px 8px', textAlign: 'center' as const, fontSize: 12 }
-const sep = { borderTop: '1px solid var(--border)' }
+const sep = {}  // rows differ by nothing but air: no lines
 
 function DeltaCell({ v1, v2 }: { v1: number | null; v2: number | null }) {
   if (v1 === null || v2 === null) return <td style={tdD}>—</td>
@@ -103,10 +103,10 @@ export default function PeriodCompare({ apiPrefix }: Props) {
           </div>
         </div>
       </div>
-      <button className="btn btn-primary" onClick={load} disabled={loading}>
+      <button type="button" className="t-main" onClick={load} disabled={loading}>
         {loading ? 'Считаю…' : 'Сравнить'}
       </button>
-      {error && <p className="form-error">{error}</p>}
+      {error && <p className="t-err">{error}</p>}
 
       {result && (
         <div className="card" style={{ marginTop: 12, overflowX: 'auto' }}>
@@ -116,7 +116,7 @@ export default function PeriodCompare({ apiPrefix }: Props) {
                 <th style={{ ...tdL, fontWeight: 400 }} />
                 <th style={{ ...tdV, color: 'var(--accent)' }}>Сейчас</th>
                 <th style={{ ...tdV, color: 'var(--hint)', fontWeight: 400 }}>До этого</th>
-                <th style={{ ...tdD, color: 'var(--hint)', fontWeight: 400 }}>Δ</th>
+                <th style={{ ...tdD, color: 'var(--hint)', fontWeight: 400 }}>разница</th>
               </tr>
             </thead>
             <tbody>
@@ -127,14 +127,14 @@ export default function PeriodCompare({ apiPrefix }: Props) {
                 <DeltaCell v1={result.period1.sessions_count} v2={result.period2.sessions_count} />
               </tr>
               <tr style={sep}>
-                <td style={tdL}>Объём (кг)</td>
+                <td style={tdL}>Объём, кг</td>
                 <td style={tdV}>{Math.round(result.period1.total_volume).toLocaleString('ru-RU')}</td>
                 <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{Math.round(result.period2.total_volume).toLocaleString('ru-RU')}</td>
                 <DeltaCell v1={result.period1.total_volume} v2={result.period2.total_volume} />
               </tr>
               {(result.period1.avg_bodyweight !== null || result.period2.avg_bodyweight !== null) && (
                 <tr style={sep}>
-                  <td style={tdL}>Вес тела (ср.)</td>
+                  <td style={tdL}>Средний вес тела</td>
                   <td style={tdV}>{result.period1.avg_bodyweight !== null ? `${result.period1.avg_bodyweight} кг` : '—'}</td>
                   <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{result.period2.avg_bodyweight !== null ? `${result.period2.avg_bodyweight} кг` : '—'}</td>
                   <td style={tdD}>—</td>

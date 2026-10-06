@@ -52,6 +52,12 @@ export function dayTitle(iso: string, today: string): string {
   return `${name}, ${d.getUTCDate()} ${MONTHS_GENITIVE[d.getUTCMonth()]}`
 }
 
+/** «ср, 7 октября». */
+export function shortDayTitle(iso: string): string {
+  const d = asDate(iso)
+  return `${WEEKDAYS[weekdayOf(iso)]}, ${d.getUTCDate()} ${MONTHS_GENITIVE[d.getUTCMonth()]}`
+}
+
 /** «Октябрь 2026». */
 export function monthTitle(first: string): string {
   const d = asDate(first)

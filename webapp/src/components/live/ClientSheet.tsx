@@ -11,11 +11,12 @@ interface Props {
   chosen: number | null
   onPick: (id: number | null) => void
   onClose: () => void
+  title?: string  // «Кого записать на 18:00» in the trainer's schedule
 }
 
 /** «С кем тренируешься» (TR03): a search, those booked today with their time, then everyone
  *  else — the ones who trained lately first, with the date («был 30.09»). */
-export default function ClientSheet({ people, booked, chosen, onPick, onClose }: Props) {
+export default function ClientSheet({ people, booked, chosen, onPick, onClose, title = 'С кем тренируешься' }: Props) {
   const [query, setQuery] = useState('')
   const matches = (name: string) => !query.trim() || normalize(name).includes(normalize(query))
   const bookedIds = new Set(booked.map(b => b.user_id))
@@ -38,7 +39,7 @@ export default function ClientSheet({ people, booked, chosen, onPick, onClose }:
   )
 
   return (
-    <Sheet title="С кем тренируешься" onClose={onClose} tall>
+    <Sheet title={title} onClose={onClose} tall>
       <label className="t-search">
         <span><SearchIcon size={20} /></span>
         <input

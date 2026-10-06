@@ -17,6 +17,19 @@ export interface Goal {
   week_start: string  // YYYY-MM-DD, Monday
 }
 
+/** A client at a glance for the trainer (TR16, TR18). */
+export interface ClientOverview {
+  id: number
+  first_name: string
+  username: string | null
+  weight_kg: number | null
+  weight_date: string | null
+  weight_avg7: number | null
+  weight_week: number | null  // the 7-day mean against the one a week earlier
+  last_workout: { date: string; kind: WorkoutKind; notes: string | null; exercises: string[] } | null
+  goal: Goal
+}
+
 export interface AdminUser {
   id: number
   first_name: string
@@ -94,7 +107,9 @@ export interface BodyWeightEntry {
 
 export interface ExercisePR {
   name: string
-  max_weight: number
+  max_weight: number  // the heaviest working set, full weight
+  reps?: number  // of that set
+  last_done?: string | null  // Moscow date the exercise was last done
 }
 
 export interface ExerciseProgressPoint {

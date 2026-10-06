@@ -6,6 +6,7 @@ import '@fontsource/tektur/700.css'
 import './index.css'
 import './styles/tablo.css'
 import './styles/home.css'
+import './styles/screens.css'
 import App from './App.tsx'
 import { tg, applyTheme } from './lib/telegram'
 
