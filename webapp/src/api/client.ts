@@ -39,8 +39,22 @@ async function requestNoBody(method: string, path: string): Promise<void> {
   }
 }
 
+// The last answer of each GET. A screen opened again draws it at once and refreshes after,
+// instead of an empty block that jumps when the answer comes.
+const lastAnswer = new Map<string, unknown>()
+
 export const api = {
-  get: <T>(path: string) => request<T>('GET', path),
+  get: async <T>(path: string) => {
+    const answer = await request<T>('GET', path)
+    lastAnswer.set(path, answer)
+    return answer
+  },
+  /** What the last GET of this path returned, if there was one. */
+  peek: <T>(path: string) => lastAnswer.get(path) as T | undefined,
+  /** Keep what the screen changed itself, so the next peek is not out of date. */
+  remember: (path: string, value: unknown) => { lastAnswer.set(path, value) },
+  /** Tests only: start every test with nothing remembered. */
+  forget: () => { lastAnswer.clear() },
   post: <T>(path: string, body: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),

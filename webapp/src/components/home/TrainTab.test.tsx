@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Goal, User, WorkoutSession, WorkoutSet } from '../../api/types'
 import { bodiesOf, mockApi, requests, type MockRequest } from '../../test/mockApi'
@@ -226,3 +226,25 @@ describe('The calendar', () => {
   })
 })
 
+
+describe('the streak while loading', () => {
+  it('is the same board with unlit cells, not «Загружаю»', () => {
+    mockApi({ '/api/goal': () => new Promise(() => {}) })
+    render(<TrainTab user={CLIENT} live={null} version={0} onStart={vi.fn()} onBook={vi.fn()} />)
+    const board = screen.getByRole('region', { name: 'Серия' })
+    expect(board.getAttribute('aria-busy')).toBe('true')
+    expect(within(board).queryByText('Загружаю…')).toBeNull()
+    within(board).getByText('на этой неделе')
+    expect(board.querySelectorAll('.dg').length).toBe(5)
+  })
+
+  it('opened again, shows the last streak at once', async () => {
+    const first = setup(CLIENT)
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Серия' }).getAttribute('aria-busy')).toBeNull())
+    first.fetchMock.mockClear()
+    cleanup()
+    mockApi({ '/api/goal': () => new Promise(() => {}) })
+    render(<TrainTab user={CLIENT} live={null} version={0} onStart={vi.fn()} onBook={vi.fn()} />)
+    expect(screen.getByRole('region', { name: 'Серия' }).getAttribute('aria-busy')).toBeNull()
+  })
+})

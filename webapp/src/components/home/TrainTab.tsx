@@ -33,7 +33,7 @@ const SWIPE_PX = 50
 export default function TrainTab({ user, live, version, onStart, onBook }: Props) {
   const today = mskDate()
   const trainer = user.is_admin
-  const [goal, setGoal] = useState<Goal | null>(null)
+  const [goal, setGoal] = useState<Goal | null>(() => api.peek<Goal>('/api/goal') ?? null)
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [view, setView] = useState<'week' | 'month'>('week')
   const [weekOffset, setWeekOffset] = useState(0)
@@ -54,6 +54,10 @@ export default function TrainTab({ user, live, version, onStart, onBook }: Props
   useEffect(() => {
     api.get<Goal>('/api/goal').then(setGoal).catch(() => {})
   }, [version, changed])
+
+  useEffect(() => {
+    if (goal) api.remember('/api/goal', goal)
+  }, [goal])
 
   useEffect(() => {
     api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})

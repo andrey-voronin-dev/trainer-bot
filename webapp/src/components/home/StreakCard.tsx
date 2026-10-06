@@ -18,7 +18,33 @@ export const MAX_GOAL = 7
 export default function StreakCard({ goal, today, onChange }: Props) {
   const [editing, setEditing] = useState(false)
   if (!goal) {
-    return <section className="hs t-c6" aria-label="Серия"><p className="t-s">Загружаю…</p></section>
+    // the same board with every cell unlit: nothing moves when the numbers come
+    return (
+      <section className="hs t-c6" aria-label="Серия" aria-busy="true">
+        <div className="hs-top">
+          <span className="hs-fit" style={{ '--cells': 2 } as CSSProperties}>
+            <Digits value="" cells={2} label="" className="tb hs-streak" style={{ '--g': 'var(--g-amber)' } as CSSProperties} />
+          </span>
+          <span className="hs-words">
+            <span className="t-h2">недель<br />подряд</span>
+            <span className="hs-best"><span className="t-s">лучшая</span><span className="n n24">{'\u00a0'}</span></span>
+          </span>
+        </div>
+        <div className="hs-week">
+          <span className="hs-goal" style={{ cursor: 'default' }}>
+            <span className="hs-frac" style={{ '--g': 'var(--g-white)' } as CSSProperties}>
+              <Digits value="" cells={1} label="" className="tb" />
+              <span className="hs-slash"><i aria-hidden="true">/</i><Digits value="" cells={1} label="" className="tb" /></span>
+            </span>
+            <span className="t-l">на этой неделе</span>
+          </span>
+          <span className="hs-left">
+            <Digits value="" cells={1} label="" className="tb hs-frac" style={{ '--g': 'var(--g-amber)' } as CSSProperties} />
+            <span className="t-l">осталось на неделе</span>
+          </span>
+        </div>
+      </section>
+    )
   }
   const left = Math.max(goal.goal - goal.done, 0)
   const reached = left === 0

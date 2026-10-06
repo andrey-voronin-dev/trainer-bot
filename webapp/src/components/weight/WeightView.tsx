@@ -27,7 +27,8 @@ const COLUMNS = 15
 /** «Вес» (TR15, CL11): the last entry big, the mean of seven days and how it moved in a week,
  *  measures as grey columns with the mean in amber, «Записать вес» and the history by days. */
 export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged }: Props) {
-  const [entries, setEntries] = useState<BodyWeightEntry[] | null>(null)
+  const path = `${apiPrefix}/bodyweight?limit=60`
+  const [entries, setEntries] = useState<BodyWeightEntry[] | null>(() => api.peek<BodyWeightEntry[]>(path) ?? null)
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -36,9 +37,13 @@ export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged
   const today = mskDate()
 
   function load() {
-    api.get<BodyWeightEntry[]>(`${apiPrefix}/bodyweight?limit=60`).then(setEntries).catch(() => setEntries([]))
+    api.get<BodyWeightEntry[]>(path).then(setEntries).catch(() => setEntries(prev => prev ?? []))
   }
-  useEffect(load, [apiPrefix])
+  useEffect(load, [path])
+  // an added or deleted entry is kept for the next opening too
+  useEffect(() => {
+    if (entries) api.remember(path, entries)
+  }, [path, entries])
 
   async function add() {
     const kg = parseNumber(text)
@@ -124,7 +129,18 @@ export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged
             />
           )}
         </section>
-      ) : entries !== null && (
+      ) : entries === null ? (
+        <section className="wv-top t-c6" aria-label="Вес" aria-busy="true">
+          <div className="wv-now">
+            <Digits value="" cells={3} label="" className="tb n104" style={{ '--g': 'var(--g-amber)' } as CSSProperties} />
+            <span className="t-s">кг</span>
+          </div>
+          <div className="wv-pair">
+            <span className="wv-cell"><Digits value="" cells={3} label="" className="tb n64" /><span className="t-l">среднее за 7 дней</span></span>
+            <span className="wv-cell"><Digits value="" cells={3} label="" className="tb n64" /><span className="t-l">за неделю</span></span>
+          </div>
+        </section>
+      ) : (
         <p className="t-s">Замеров пока нет</p>
       )}
 
