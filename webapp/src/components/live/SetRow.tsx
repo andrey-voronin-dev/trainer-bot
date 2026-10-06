@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { Row } from '../../lib/liveRows'
 import { formatNumber } from '../../lib/sets'
+import { CheckIcon } from '../Icons'
 
 interface Props {
   row: Row
@@ -14,8 +15,8 @@ interface Props {
 
 const LONG_PRESS_MS = 500
 
-/** One set: planned (grey), the active one with the big ✓, recorded (green), or
- *  «не сохранено ↻» after a network error. Long press opens the row menu. */
+/** One set: planned (grey), the active one with the big tick, recorded (green), or
+ *  «не сохранено · повторить» after a network error. Long press opens the row menu. */
 export default function SetRow({ row, number, active, selected, onCheck, onTap, onLongPress }: Props) {
   const timer = useRef<number | null>(null)
   const longPressed = useRef(false)
@@ -57,9 +58,9 @@ export default function SetRow({ row, number, active, selected, onCheck, onTap, 
         <span className="set-row__no">{number}{side && <em>{side}</em>}</span>
         <span className="set-row__value">{weight} × {row.reps}</span>
         {row.warmup && <span className="set-row__tag">разминка</span>}
-        {row.status === 'failed' && <span className="set-row__failed">не сохранено ↻</span>}
-        {row.status === 'saved' && <span className="set-row__done" aria-label="записан">✓</span>}
-        {row.status === 'saving' && <span className="set-row__done set-row__done--pending" aria-label="сохраняется">✓</span>}
+        {row.status === 'failed' && <span className="set-row__failed">не сохранено · повторить</span>}
+        {row.status === 'saved' && <span className="set-row__done" role="img" aria-label="записан"><CheckIcon size={22} /></span>}
+        {row.status === 'saving' && <span className="set-row__done set-row__done--pending" role="img" aria-label="сохраняется"><CheckIcon size={22} /></span>}
       </button>
       {active && (
         <button
@@ -68,7 +69,7 @@ export default function SetRow({ row, number, active, selected, onCheck, onTap, 
           aria-label={`Записать подход ${number}`}
           disabled={row.weight === null}
           onClick={onCheck}
-        >✓</button>
+        ><CheckIcon size={32} /></button>
       )}
     </li>
   )

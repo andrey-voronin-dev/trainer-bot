@@ -12,7 +12,7 @@ import { plural } from '../../lib/plural'
 import { EFFORT_LABELS, formatNumber, formatSets } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
 import { dayMonth, mskShortDate } from '../../lib/time'
-import { ChevronIcon, GripIcon, TrashIcon } from '../Icons'
+import { BackIcon, CheckIcon, ChevronIcon, GripIcon, PlusIcon, SwapIcon, TrashIcon } from '../Icons'
 import ExercisePicker, { AddExercisesError } from './ExercisePicker'
 import NumberField from './NumberField'
 import SetRow from './SetRow'
@@ -116,9 +116,9 @@ type SheetState =
   | { kind: 'delete' }
 
 /** In a joint workout each participant has a colour: their tab, the frame of the exercise and
- *  of the active row, the numbers in the dock — so a set does not go to the wrong person. */
-export const PERSON_COLORS = ['#f59a3d', '#2aa8ff', '#c084fc', '#f472b6', '#2dd4bf']
-const personColor = (i: number) => PERSON_COLORS[i % PERSON_COLORS.length]
+ *  of the active row, the numbers in the dock — so a set does not go to the wrong person.
+ *  The first is amber (you), everyone else blue: people have no colours of their own. */
+export const personColor = (i: number) => (i === 0 ? '#FFB23F' : '#4FD1FF')
 
 const WEIGHT_STEPS = [-2.5, -0.5, 0.5, 2.5]
 const stepLabel = (d: number) => (d < 0 ? '−' : '+') + formatNumber(Math.abs(d))
@@ -590,7 +590,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
                 {failed && <span className="ex__failed">не сохранено</span>}
               </span>
             </span>
-            {done && <span className="ex__done" aria-label="всё записано">✓</span>}
+            {done && <span className="ex__done" role="img" aria-label="всё записано"><CheckIcon size={22} /></span>}
             <span className="ex__chevron"><ChevronIcon open={open} /></span>
           </button>
           {open && (
@@ -640,7 +640,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
                 />
               ))}
             </ol>
-            <button type="button" className="live-add-set" onClick={() => mutate(pk, addRow)}>+ подход</button>
+            <button type="button" className="live-add-set" onClick={() => mutate(pk, addRow)}><span className="ic"><PlusIcon size={16} />подход</span></button>
 
             <div className="live-marks">
               {(Object.keys(EFFORT_LABELS) as Effort[]).map(effort => (
@@ -675,7 +675,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       style={{ '--person': personColor(personIdx) } as CSSProperties}
     >
       <header className="live__top">
-        <button type="button" className="live-icon-btn" aria-label="Свернуть" onClick={onClose}>‹</button>
+        <button type="button" className="live-icon-btn" aria-label="Свернуть" onClick={onClose}><BackIcon /></button>
         <div className="live__title">
           <strong>{title}</strong>
           <span> · {mskShortDate(live.started_at)}</span>
@@ -700,7 +700,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
             className={`live-chip-btn live-chip-btn--switch${alternate ? ' is-on' : ''}`}
             aria-pressed={alternate}
             onClick={() => setAlternate(a => !a)}
-          >⇄ чередовать</button>
+          ><span className="ic"><SwapIcon size={16} />по очереди</span></button>
         </div>
       )}
 
@@ -715,7 +715,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
         <div className="live-empty">
           <p>{many ? `У ${personName(session) === 'Я' ? 'тебя' : personName(session)} пока нет упражнений` : 'Упражнений пока нет'}</p>
           <button type="button" className="btn btn-primary live-big" onClick={() => setSheet({ kind: 'picker' })}>
-            + Добавить упражнение
+            <span className="ic"><PlusIcon size={18} />Добавить упражнение</span>
           </button>
         </div>
       )}
@@ -778,7 +778,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
             </div>
           </div>
         )}
-        <button type="button" className="live-dock__add" onClick={() => setSheet({ kind: 'picker' })}>+ упражнение</button>
+        <button type="button" className="live-dock__add" onClick={() => setSheet({ kind: 'picker' })}><span className="ic"><PlusIcon size={16} />упражнение</span></button>
       </div>
 
       {sheet?.kind === 'row' && sheetRow && sheetPlan && (
@@ -879,7 +879,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
           {unsaved > 0 && (
             <p className="form-error">
               {unsaved} {plural(unsaved, ['подход', 'подхода', 'подходов'])} не {unsaved === 1 ? 'сохранён' : 'сохранены'} —
-              вернись и нажми «↻» на строке.
+              вернись и нажми «повторить» на строке.
             </p>
           )}
           <button type="button" className="btn btn-primary live-big live-finish-confirm" disabled={busy} onClick={finish}>

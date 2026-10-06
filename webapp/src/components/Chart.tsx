@@ -16,7 +16,7 @@ export default function Chart({ data, xKey, yKey, unit = '', color = 'var(--acce
         <XAxis dataKey={xKey} tick={{ fontSize: 11, fill: 'var(--hint)' }} interval="preserveStartEnd" />
         <YAxis tick={{ fontSize: 11, fill: 'var(--hint)' }} tickFormatter={(v: number) => `${v}${unit}`} width={46} />
         <Tooltip
-          contentStyle={{ background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 10, color: 'var(--text)', fontSize: 13 }}
+          contentStyle={{ background: 'var(--view)', border: 'none', color: 'var(--text)', fontSize: 13 }}
           formatter={(v: number) => [`${v}${unit}`, '']}
         />
         <Line type="monotone" dataKey={yKey} stroke={color} strokeWidth={2.5}

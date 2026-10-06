@@ -53,7 +53,7 @@ describe('ClientPortfolio (trainer view of a client)', () => {
   it("asks before deleting the client's body weight entry", async () => {
     const fetchMock = mockClient()
     render(<ClientPortfolio clientId={42} clientName="Иван" onBack={() => {}} />)
-    const removeWeight = await screen.findByRole('button', { name: '✕' })
+    const removeWeight = await screen.findByRole('button', { name: 'Удалить замер' })
     const deletes = () => requests(fetchMock).filter(r => r.startsWith('DELETE'))
 
     const confirm = answerConfirm(false)

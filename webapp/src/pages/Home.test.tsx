@@ -32,8 +32,8 @@ describe('Home deletions ask first', () => {
   it('asks before deleting a body weight entry', async () => {
     const fetchMock = mockAthlete()
     render(<Home />)
-    fireEvent.click(await screen.findByRole('button', { name: /Тело/ }))
-    const removeWeight = await screen.findByRole('button', { name: '✕' })
+    fireEvent.click(await screen.findByRole('button', { name: 'вес' }))
+    const removeWeight = await screen.findByRole('button', { name: 'Удалить замер' })
 
     const confirm = answerConfirm(false)
     fireEvent.click(removeWeight)

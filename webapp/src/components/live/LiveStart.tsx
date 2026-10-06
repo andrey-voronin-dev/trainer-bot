@@ -5,7 +5,8 @@ import type {
 } from '../../api/types'
 import { tg } from '../../lib/telegram'
 import { dayMonth, mskShortDate } from '../../lib/time'
-import { PERSON_COLORS } from './LiveWorkout'
+import { BackIcon, PlusIcon } from '../Icons'
+import { personColor } from './LiveWorkout'
 import ParticipantChips, { toggleParticipant, useOtherPeople } from './Participants'
 import PlanEditor from './PlanEditor'
 
@@ -247,7 +248,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
 
   function personBlock(id: number, index: number) {
     const person = starts[id]
-    const color = PERSON_COLORS[index % PERSON_COLORS.length]
+    const color = personColor(index)
     if (!person || person.plans === null) {
       return (
         <section key={id} className="plan-person" aria-label={`С чего начать: ${nameOf(id)}`}>
@@ -291,7 +292,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
               type="button"
               className="plan-new"
               onClick={() => setEditing({ kind: 'new', userId: id, title: 'Новый план', name: '', exercises: [] })}
-            >+ Новый план</button>
+            ><span className="ic"><PlusIcon size={16} />Новый план</span></button>
 
             <h4 className="live-start__sub">Прошедшие</h4>
             {person.past.length === 0 && <p className="hint">Завершённых тренировок пока нет</p>}
@@ -307,7 +308,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
   return (
     <div className={`live live--start${step === 'source' ? ' live--start-bar' : ''}`}>
       <header className="live__top">
-        <button type="button" className="live-icon-btn" aria-label="Назад" onClick={back}>‹</button>
+        <button type="button" className="live-icon-btn" aria-label="Назад" onClick={back}><BackIcon /></button>
         <div className="live__title"><strong>Новая тренировка</strong></div>
       </header>
 
@@ -331,7 +332,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
                 type="button"
                 role="radio"
                 aria-checked={kind === k.kind}
-                className={`live-kind${kind === k.kind ? ' is-on' : ''}`}
+                className={`live-kind live-kind--${k.kind}${kind === k.kind ? ' is-on' : ''}`}
                 onClick={() => setKind(k.kind)}
               >{k.label}</button>
             ))}

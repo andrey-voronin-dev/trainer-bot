@@ -9,11 +9,12 @@ import type {
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
-import { PlayIcon } from '../components/Icons'
+import { ArrowIcon, BackIcon, BarbellIcon, BarsIcon, CalendarIcon, CheckboxIcon, CloseIcon, ForwardIcon, PersonIcon, PlusIcon, ScalesIcon } from '../components/Icons'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
+import { plural } from '../lib/plural'
 import { isNoteWorkout, noteWorkoutText, sessionVolume } from '../lib/sets'
 import { confirmAction, tg } from '../lib/telegram'
 import { mskTime } from '../lib/time'
@@ -515,7 +516,7 @@ export default function Home() {
             </div>
 
             <button className={`live-cta${live ? ' live-cta--running' : ''}`} onClick={() => openWorkout()}>
-              <span className="live-cta__icon" aria-hidden="true">{live ? <PlayIcon size={18} /> : '+'}</span>
+              <span className="live-cta__icon" aria-hidden="true">{live ? <ArrowIcon size={20} /> : <PlusIcon size={20} />}</span>
               <span className="live-cta__text">
                 {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
               </span>
@@ -524,7 +525,7 @@ export default function Home() {
             <div style={{ position: 'relative', zIndex: 1, marginTop: 8 }}>
               <div className="flex-between" style={{ marginBottom: 6 }}>
                 <div>
-                  <span className="hint" style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>За неделю</span>
+                  <span className="hint" style={{ fontSize: 12, fontWeight: 600 }}>За неделю</span>
                   <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.1 }}>
                     {weekStats?.total_sessions_week ?? '—'}<span style={{ fontSize: 13, fontWeight: 600, color: 'var(--hint)', marginLeft: 4 }}>трен.</span>
                   </div>
@@ -534,13 +535,15 @@ export default function Home() {
                   <button
                     onClick={() => { const next = weekOffset - 1; setWeekOffset(next); setSelectedBarDay(null); loadWeekStats(next) }}
                     disabled={weekLoading}
-                    style={{ background: 'var(--bg-input)', border: 'none', borderRadius: 6, color: weekLoading ? 'var(--hint)' : 'var(--fg)', width: 28, height: 28, cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                  >‹</button>
+                    style={{ background: 'var(--press)', border: 'none', clipPath: 'var(--cut4)', color: weekLoading ? 'var(--hint)' : 'var(--text)', width: 44, height: 44, cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    aria-label="Прошлая неделя"
+                  ><BackIcon size={16} /></button>
                   <button
                     onClick={() => { const next = weekOffset + 1; setWeekOffset(next); setSelectedBarDay(null); loadWeekStats(next) }}
                     disabled={weekOffset >= 0 || weekLoading}
-                    style={{ background: 'var(--bg-input)', border: 'none', borderRadius: 6, color: weekOffset >= 0 || weekLoading ? 'var(--hint)' : 'var(--fg)', width: 28, height: 28, cursor: weekOffset >= 0 ? 'default' : 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                  >›</button>
+                    style={{ background: 'var(--press)', border: 'none', clipPath: 'var(--cut4)', color: weekOffset >= 0 || weekLoading ? 'var(--hint)' : 'var(--text)', width: 44, height: 44, cursor: weekOffset >= 0 ? 'default' : 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    aria-label="Следующая неделя"
+                  ><ForwardIcon size={16} /></button>
                 </div>
               </div>
 
@@ -597,8 +600,8 @@ export default function Home() {
                 return (
                   <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
                     <div className="flex-between" style={{ marginBottom: 10 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, textTransform: 'capitalize' }}>{dateDisplay}</span>
-                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} onClick={() => setSelectedBarDay(null)}>✕</button>
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>{dateDisplay}</span>
+                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} aria-label="Закрыть" onClick={() => setSelectedBarDay(null)}><CloseIcon size={16} /></button>
                     </div>
                     {barDayLoading ? (
                       <p className="hint" style={{ fontSize: 13, margin: '4px 0' }}>Загружаю…</p>
@@ -633,7 +636,7 @@ export default function Home() {
                     {isNoteWorkout(sessions[0]) ? noteWorkoutText(sessions[0]) : (
                       <>
                         {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
-                        <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString()} кг</em>
+                        <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString('ru-RU')} кг</em>
                       </>
                     )}
                   </strong>
@@ -656,7 +659,7 @@ export default function Home() {
         <section className="content-section">
           <div className="section-heading">
             <h2>Последние тренировки</h2>
-            <span>{totalVolume.toLocaleString()} кг</span>
+            <span>{totalVolume.toLocaleString('ru-RU')} кг</span>
           </div>
           {sessions.length === 0 ? (
             <div className="empty-panel">
@@ -690,7 +693,7 @@ export default function Home() {
 
           <div className="section-heading" style={{ marginTop: 20 }}>
             <h2>Статистика</h2>
-            <span>{prs.length} РМ</span>
+            <span>{prs.length} {plural(prs.length, ['упражнение', 'упражнения', 'упражнений'])}</span>
           </div>
           {prs.length === 0 ? (
             <div className="empty-panel">
@@ -714,13 +717,15 @@ export default function Home() {
                     >
                       <span>{pr.name}</span>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <strong>{pr.max_weight} kg</strong>
+                        <strong>{pr.max_weight} кг</strong>
                         <span
-                          role="button"
-                          style={{ fontSize: 16, lineHeight: 1, color: favExercises.has(pr.name) ? 'var(--accent)' : 'var(--hint)', cursor: 'pointer' }}
+                          role="checkbox"
+                          aria-checked={favExercises.has(pr.name)}
+                          aria-label="В избранное"
+                          style={{ display: 'flex', color: favExercises.has(pr.name) ? 'var(--accent)' : 'var(--hint)', cursor: 'pointer' }}
                           onClick={e => { e.stopPropagation(); toggleFav(pr.name) }}
                         >
-                          {favExercises.has(pr.name) ? '★' : '☆'}
+                          <CheckboxIcon on={favExercises.has(pr.name)} size={20} />
                         </span>
                       </div>
                     </button>
@@ -795,7 +800,7 @@ export default function Home() {
                     {utc(e.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'short' })}
                   </span>
                   <span style={{ fontWeight: 600 }}>{e.weight_kg} кг</span>
-                  <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px', fontSize: 12 }} onClick={() => deleteWeight(e)}>✕</button>
+                  <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 10px', fontSize: 12 }} aria-label="Удалить замер" onClick={() => deleteWeight(e)}><CloseIcon size={14} /></button>
                 </div>
               ))}
             </div>
@@ -836,13 +841,13 @@ export default function Home() {
           {scheduleError && <div className="schedule-error">{scheduleError}</div>}
 
           <p className="schedule-section-label">
-            {selectedDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+            {selectedDate.toLocaleDateString('ru-RU', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}
           </p>
 
           {loadingSlots ? (
             <div className="schedule-slot-grid">
               {Array.from({ length: 9 }).map((_, i) => (
-                <div key={i} className="skeleton" style={{ height: 52, borderRadius: 12 }} />
+                <div key={i} className="skeleton" style={{ height: 52 }} />
               ))}
             </div>
           ) : (
@@ -936,7 +941,7 @@ export default function Home() {
                     <div className="client-list-row__name">{u.first_name}</div>
                     <div className="client-list-row__sub">{u.username ? `@${u.username}` : `id ${u.id}`}</div>
                   </div>
-                  <span className="client-list-row__chev">›</span>
+                  <span className="client-list-row__chev" aria-hidden="true"><ForwardIcon size={18} /></span>
                 </div>
               ))}
             </>
@@ -977,13 +982,13 @@ export default function Home() {
           {adminError && <div className="schedule-error">{adminError}</div>}
 
           <p className="schedule-section-label">
-            {adminDate.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}
+            {adminDate.toLocaleDateString('ru-RU', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' })}
           </p>
 
           {adminLoadingSlots ? (
             <div className="schedule-slot-grid">
               {Array.from({ length: 9 }).map((_, i) => (
-                <div key={i} className="skeleton" style={{ height: 52, borderRadius: 12 }} />
+                <div key={i} className="skeleton" style={{ height: 52 }} />
               ))}
             </div>
           ) : (
@@ -1026,7 +1031,7 @@ export default function Home() {
                           onClick={() => { setAdminPickingSlot(isPicking ? null : utcStr); setAdminSelectedUser('') }}
                         >
                           <span>{formatSlotLocal(utcStr)}</span>
-                          {isPicking && <span className="schedule-slot__sub">выбери клиента ↓</span>}
+                          {isPicking && <span className="schedule-slot__sub">выбери клиента ниже</span>}
                         </button>
                       )
                     }
@@ -1086,49 +1091,24 @@ export default function Home() {
         </section>
       )}
 
-      {/* ── Bottom tab nav ──────────────────────────────────────────── */}
-      <nav className="command-nav" aria-label="Primary">
-        <button className={activeSection === 'train' ? 'is-active' : ''} onClick={() => setActiveSection('train')}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M6 6v12M18 6v12M3 9v6M21 9v6M6 12h12" />
-          </svg>
-          Тренировка
-        </button>
-        <button className={activeSection === 'stats' ? 'is-active' : ''} onClick={() => setActiveSection('stats')}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M5 19V11M12 19V5M19 19v-7" />
-          </svg>
-          Стат.
-        </button>
-        <button className={activeSection === 'body' ? 'is-active' : ''} onClick={() => setActiveSection('body')}>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M6 19h12a2 2 0 0 0 1.9-2.6l-2.5-8A2 2 0 0 0 15.5 7h-7a2 2 0 0 0-1.9 1.4l-2.5 8A2 2 0 0 0 6 19Z" />
-            <path d="M12 7V4" />
-          </svg>
-          Тело
-        </button>
-        {user?.is_admin ? (
-          <button className={activeSection === 'admin' ? 'is-active' : ''} onClick={() => setActiveSection('admin')}>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 2a5 5 0 1 0 0 10A5 5 0 0 0 12 2Z" />
-              <path d="M20 21a8 8 0 1 0-16 0" />
-              <circle cx="19" cy="19" r="3" fill="currentColor" stroke="none" />
-              <path d="M19 17v2l1 1" stroke="white" strokeWidth="1.5" />
-            </svg>
-            Тренер
-          </button>
-        ) : (
-          <button className={activeSection === 'schedule' ? 'is-active' : ''} onClick={() => setActiveSection('schedule')}>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2">
-              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-              <line x1="16" y1="2" x2="16" y2="6" />
-              <line x1="8" y1="2" x2="8" y2="6" />
-              <line x1="3" y1="10" x2="21" y2="10" />
-              <circle cx="12" cy="16" r="2" fill="currentColor" stroke="none" />
-            </svg>
-            Запись
-          </button>
-        )}
+      {/* ── Bottom tab nav: icons only, the words are for screen readers ── */}
+      <nav className="command-nav" aria-label="Разделы">
+        {[
+          { section: 'train', label: 'тренировка', Icon: BarbellIcon },
+          { section: 'stats', label: 'статистика', Icon: BarsIcon },
+          { section: 'body', label: 'вес', Icon: ScalesIcon },
+          user?.is_admin
+            ? { section: 'admin', label: 'тренер', Icon: PersonIcon }
+            : { section: 'schedule', label: 'запись', Icon: CalendarIcon },
+        ].map(({ section, label, Icon }) => (
+          <button
+            key={section}
+            type="button"
+            aria-label={label}
+            aria-current={activeSection === section ? 'page' : undefined}
+            onClick={() => setActiveSection(section)}
+          ><Icon size={28} /></button>
+        ))}
       </nav>
     </div>
   )
