@@ -89,7 +89,9 @@ class SessionsListResponse(BaseModel):
 
 class ExercisePRSchema(BaseModel):
     name: str
-    max_weight: float
+    max_weight: float  # the heaviest working set, full weight
+    reps: int = 0  # of that set
+    last_done: str | None = None  # Moscow date the exercise was last done
 
 
 class ExerciseProgressPoint(BaseModel):
@@ -154,6 +156,26 @@ class GoalSchema(BaseModel):
 
 class GoalUpdateRequest(BaseModel):
     goal: int = Field(ge=1, le=MAX_WEEKLY_GOAL)
+
+
+class ClientLastWorkout(BaseModel):
+    date: str  # Moscow date
+    kind: str
+    notes: str | None
+    exercises: list[str]  # in their order; the app names the workout by their groups
+
+
+class ClientOverviewSchema(BaseModel):
+    """A client at a glance for the trainer (TR16, TR18); weight per bot/db/overview.py."""
+    id: int
+    first_name: str
+    username: str | None
+    weight_kg: float | None = None  # the last entry
+    weight_date: str | None = None  # its Moscow date
+    weight_avg7: float | None = None  # the mean of the last 7 days
+    weight_week: float | None = None  # that mean against the one a week earlier
+    last_workout: ClientLastWorkout | None = None
+    goal: GoalSchema
 
 
 class AdminUserSchema(BaseModel):

@@ -33,7 +33,7 @@ async def test_records_and_progress_skip_warmups_and_double_per_side(session_fac
     async with session_factory() as s:
         prs = await queries.get_exercise_prs(s, ANNA)
         name, progress = await queries.get_exercise_progress(s, ANNA, "Жим в Смите")
-    assert prs == [{"name": "Присед", "max_weight": 60.0}, {"name": "Жим в Смите", "max_weight": 50.0}]
+    assert [(r["name"], r["max_weight"]) for r in prs] == [("Присед", 60.0), ("Жим в Смите", 50.0)]
     assert (name, [w for _, w in progress]) == ("Жим в Смите", [50.0])
 
 

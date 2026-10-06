@@ -18,7 +18,7 @@ from bot.db.models import (
     WorkoutSet,
     WorkoutTemplate,
 )
-from bot.timefmt import moscow_days_to_utc
+from bot.timefmt import moscow_date, moscow_days_to_utc
 
 # Numbers derived from sets: warm-up sets do not count, and a weight entered per side
 # counts twice (both sides are lifted). Only finished sessions count: an unfinished
@@ -131,18 +131,25 @@ async def sessions_between(session: AsyncSession, user_id: int, first: dt.date, 
 
 
 async def get_exercise_prs(session: AsyncSession, user_id: int) -> list[dict]:
-    stmt = (
-        select(WorkoutSet.exercise, func.max(EFFECTIVE_WEIGHT).label("max_weight"))
+    """Records: per exercise the heaviest working set (full weight; of equal weights the one with
+    more reps) and the Moscow date the exercise was last done. Heaviest first."""
+    rows = await session.execute(
+        select(WorkoutSet.exercise, EFFECTIVE_WEIGHT.label("weight"), WorkoutSet.reps, WorkoutSession.started_at)
         .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(WorkoutSession.user_id == user_id, FINISHED, WORKING_SET)
-        .group_by(WorkoutSet.exercise)
-        .order_by(func.max(EFFECTIVE_WEIGHT).desc())
     )
-    result = await session.execute(stmt)
-    return [
-        {"name": row.exercise, "max_weight": float(row.max_weight)}
-        for row in result
-    ]
+    best: dict[str, dict] = {}
+    for exercise, weight, reps, started_at in rows:
+        weight = float(weight)
+        day = moscow_date(started_at).isoformat()
+        cur = best.get(exercise)
+        if cur is None:
+            best[exercise] = {"name": exercise, "max_weight": weight, "reps": reps, "last_done": day}
+            continue
+        if (weight, reps) > (cur["max_weight"], cur["reps"]):
+            cur["max_weight"], cur["reps"] = weight, reps
+        cur["last_done"] = max(cur["last_done"], day)
+    return sorted(best.values(), key=lambda r: (-r["max_weight"], r["name"]))
 
 
 async def get_bodyweight_history(
