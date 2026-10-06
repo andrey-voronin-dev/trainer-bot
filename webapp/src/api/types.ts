@@ -11,6 +11,7 @@ export interface AdminUser {
   id: number
   first_name: string
   username: string | null
+  last_done?: string | null  // Moscow date (YYYY-MM-DD) of the last finished workout
 }
 
 export interface ClientProfile {

@@ -311,6 +311,14 @@ async def get_all_users(session: AsyncSession) -> list[User]:
     return list(result.scalars().all())
 
 
+async def last_workout_times(session: AsyncSession) -> dict[int, datetime]:
+    """started_at of each person's last finished workout (any kind), by user id."""
+    rows = await session.execute(
+        select(WorkoutSession.user_id, func.max(WorkoutSession.started_at)).where(FINISHED).group_by(WorkoutSession.user_id)
+    )
+    return dict(rows.all())
+
+
 async def get_bookings_date_range(
     session: AsyncSession, start: dt.date, end: dt.date
 ) -> list[dict]:

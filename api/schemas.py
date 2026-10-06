@@ -144,6 +144,7 @@ class AdminUserSchema(BaseModel):
     id: int
     first_name: str
     username: str | None
+    last_done: str | None = None  # Moscow date (YYYY-MM-DD) of the last finished workout, any kind
 
 
 class AdminBookingSlot(BaseModel):
