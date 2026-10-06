@@ -1,6 +1,6 @@
 from html import escape
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import BufferedInputFile, Message
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
 from bot.db import queries
 from bot.export import DEFAULT_DAYS, MAX_DAYS, build_export, export_caption
+from bot.importer import MAX_BYTES, ImportFileError, parse, report, run_import
 
 router = Router()
 
@@ -58,3 +59,28 @@ async def cmd_export(message: Message, command: CommandObject, session: AsyncSes
         days = int(arg)
     export = await build_export(session, days)
     await message.answer_document(BufferedInputFile(export.content, export.filename), caption=export_caption(export))
+
+
+@router.message(Command("import"), F.document)
+async def cmd_import(message: Message, session: AsyncSession) -> None:
+    """trena-import-*.json sent with the caption /import: past workouts and weight from the
+    external base. Days already in the bot are skipped; the same file twice adds nothing."""
+    if message.from_user.id not in settings.admin_id_set:
+        return
+    if (message.document.file_size or 0) > MAX_BYTES:
+        await message.answer("Файл больше 5 МБ — не принят.")
+        return
+    raw = (await message.bot.download(message.document)).read()
+    try:
+        results = await run_import(session, parse(raw), trainer_id=message.from_user.id)
+    except ImportFileError as e:
+        await message.answer(escape(f"Импорт не выполнен, ничего не записано: {e}"))
+        return
+    await message.answer(escape(report(results)))
+
+
+@router.message(Command("import"))
+async def cmd_import_help(message: Message) -> None:
+    if message.from_user.id not in settings.admin_id_set:
+        return
+    await message.answer("Пришли файл trena-import-*.json с подписью /import.")
