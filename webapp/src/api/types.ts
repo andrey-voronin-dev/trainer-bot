@@ -5,6 +5,16 @@ export interface User {
   created_at: string
   is_admin: boolean
   favorite_exercises: string[]
+  trainer_name?: string | null  // whom bookings are with
+}
+
+/** The weekly goal and the streak: training days (strength or boxing) a week, Moscow weeks. */
+export interface Goal {
+  goal: number
+  done: number  // training days this week so far
+  streak: number  // weeks in a row that reached the goal
+  best: number
+  week_start: string  // YYYY-MM-DD, Monday
 }
 
 export interface AdminUser {

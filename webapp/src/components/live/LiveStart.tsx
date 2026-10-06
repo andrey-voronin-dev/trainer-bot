@@ -4,6 +4,7 @@ import type {
   AdminBookingSlot, ExerciseDictionary, LiveWorkout, Plan, SessionsListResponse, WorkoutKind, WorkoutSession,
 } from '../../api/types'
 import { toneOf, type PersonTone } from '../../lib/people'
+import { nameByGroups } from '../../lib/workouts'
 import { plural } from '../../lib/plural'
 import { tg } from '../../lib/telegram'
 import { dayMonth, daysBetween, mskDate, utc } from '../../lib/time'
@@ -54,17 +55,6 @@ const daysAgoCaption = (days: number) => (days === 0 ? 'сегодня' : plural
 
 const sessionName = (s: WorkoutSession) =>
   s.notes || s.exercises.map(e => e.exercise).slice(0, 3).join(', ') || 'Тренировка'
-
-/** «Руки + пресс»: the groups of the exercises from the dictionary, in their order. */
-export function nameByGroups(exercises: string[], dictionary: ExerciseDictionary | null): string {
-  const groups: string[] = []
-  for (const name of exercises) {
-    const group = dictionary?.exercises.find(d => d.name === name)?.group
-    if (group && !groups.includes(group)) groups.push(group)
-  }
-  const text = groups.join(' + ')
-  return text ? text[0].toUpperCase() + text.slice(1) : ''
-}
 
 /** Today's booking closest ahead (or the one going on now): the default client of the trainer. */
 function nearestBooked(booked: AdminBookingSlot[], now = Date.now()): AdminBookingSlot | undefined {

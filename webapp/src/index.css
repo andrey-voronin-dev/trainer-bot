@@ -10,6 +10,7 @@
 
   --text:     #EDE7DB;
   --hint:     #8F8A80;
+  --dim:      #4A4D55;  /* days of another month in the calendar */
   --accent:   #FFB23F;  /* amber: you and the main action */
   --on-accent:#111214;
   --green:    #5BE38A;  /* recorded, ready, «записать» — and nothing else */
@@ -137,16 +138,6 @@ h3 { font-size: 1rem; font-weight: 600; }
   width: 100%;
 }
 
-.btn-secondary {
-  background: var(--bg-card);
-  color: var(--text);
-  border: 1px solid var(--border);
-  width: 100%;
-}
-.btn-secondary:hover:not(:disabled) {
-  background: var(--selected);
-}
-
 .btn-sm { padding: 8px 14px; font-size: 13px; width: auto; }
 
 .btn-ghost {
@@ -208,8 +199,6 @@ h3 { font-size: 1rem; font-weight: 600; }
 .mt-8  { margin-top: 8px; }  .mt-12 { margin-top: 12px; }  .mt-16 { margin-top: 16px; }
 .mb-8  { margin-bottom: 8px; }.mb-12 { margin-bottom: 12px; }.mb-16 { margin-bottom: 16px; }
 
-.divider { height: 1px; background: var(--border); margin: 10px 0; }
-
 /* ── Badge / pill ────────────────────────────────────────── */
 .badge {
   display: inline-flex;
@@ -218,23 +207,12 @@ h3 { font-size: 1rem; font-weight: 600; }
   font-size: 12px;
   font-weight: 600;
 }
-.badge-green  { background: var(--done); color: var(--green); }
+
 .badge-orange { background: var(--selected);  color: var(--accent2); }
-.badge-purple { background: var(--selected); color: var(--purple); }
 
 /* ── Loading shimmer ─────────────────────────────────────── */
 .skeleton {
   background: var(--press);
-}
-
-/* ── Page hero ───────────────────────────────────────────── */
-.page-hero {
-  background: var(--view);
-  border: 1px solid var(--border);
-  padding: 20px;
-  margin-bottom: 16px;
-  position: relative;
-  overflow: hidden;
 }
 
 /* Command Center */
@@ -270,7 +248,7 @@ h3 { font-size: 1rem; font-weight: 600; }
 
 .command-page {
   max-width: 430px;
-  padding: 14px 14px calc(var(--nav-h) + 32px);
+  padding: 16px 16px calc(var(--nav-h) + 32px);
 }
 
 /* ── Idle info grid (command center, no active session) ──────── */
@@ -319,121 +297,6 @@ h3 { font-size: 1rem; font-weight: 600; }
 .idle-stat--wide strong {
   white-space: normal;
   font-size: 13px;
-}
-
-.command-shell {
-  position: relative;
-  overflow: hidden;
-  padding: 14px;
-  border: 1px solid transparent;
-  background: var(--view);
-}
-
-.command-topline,
-.quick-actions {
-  position: relative;
-  z-index: 1;
-}
-
-.command-topline {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-  margin-bottom: 12px;
-}
-
-.command-kicker {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.command-topline h1 {
-  max-width: 230px;
-  font-size: 24px;
-  line-height: 1.05;
-}
-
-.icon-button {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 31px;
-  height: 31px;
-  border: 1px solid transparent;
-  background: var(--press);
-  color: var(--hint);
-}
-
-.accent-value {
-  color: var(--accent);
-}
-
-.progress-track {
-  height: 4px;
-  margin-top: 12px;
-  overflow: hidden;
-  background: var(--press);
-}
-
-.progress-track span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-}
-
-.quick-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.quick-action {
-  min-height: 45px;
-  border: 1px solid transparent;
-  background: var(--press);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 800;
-  cursor: pointer;
-  transition: opacity 0.12s, border-color 0.12s;
-}
-
-.quick-action:disabled {
-  opacity: 0.55;
-}
-
-.quick-action--positive {
-  color: var(--green);
-  border-color: var(--green);
-  background: var(--done);
-}
-
-.quick-action--cool {
-  color: var(--blue);
-  border-color: var(--blue);
-  background: var(--g-blue);
-}
-
-.quick-action--finish {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--selected);
-}
-
-.quick-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  margin-right: 5px;
-  background: var(--done);
 }
 
 /* Bottom menu, variant 4 of the canvas: segment icons only (the words are in aria-label),
@@ -586,37 +449,6 @@ h3 { font-size: 1rem; font-weight: 600; }
 }
 
 /* ── Schedule page ───────────────────────────────────────── */
-.schedule-date-strip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 0 4px 12px;
-  scrollbar-width: none;
-}
-.schedule-date-strip::-webkit-scrollbar { display: none; }
-
-.schedule-date-btn {
-  flex-shrink: 0;
-  width: 48px;
-  height: 56px;
-  border: none;
-  background: var(--bg-card);
-  color: var(--hint);
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.15s, color 0.15s;
-}
-.schedule-date-btn--active {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.schedule-date-btn__day { font-size: 10px; font-weight: 600; }
-.schedule-date-btn__num { font-size: 18px; font-weight: 700; }
 
 .schedule-calendar-header {
   display: grid;
@@ -790,20 +622,12 @@ h3 { font-size: 1rem; font-weight: 600; }
   background: var(--accent);
 }
 
-.week-bar-fill--today-empty {
-  background: var(--selected);
-}
-
 .week-bar-label {
   font-size: 9px;
   font-weight: 700;
   color: var(--hint);
   line-height: 1;
   flex-shrink: 0;
-}
-
-.week-bar-label--today {
-  color: var(--accent);
 }
 
 /* Admin: client list + portfolio header ---------------------- */
@@ -861,34 +685,6 @@ h3 { font-size: 1rem; font-weight: 600; }
    Пользуются одной рукой между подходами: всё, что нажимают,
    не ниже 48px, главное — в нижней половине экрана.
    ════════════════════════════════════════════════════════════ */
-
-.live-cta {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  margin: 2px 0 14px;
-  padding: 12px 16px;
-  border: none;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 17px;
-  font-weight: 800;
-  text-align: left;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.live-cta--running { background: var(--green); }
-.live-cta__icon {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 36px;
-  height: 36px;
-}
 
 /* Карточка завершённой тренировки: упражнения по подходам */
 .session-ex { padding: 6px 0; }
@@ -948,16 +744,15 @@ h3 { font-size: 1rem; font-weight: 600; }
    ════════════════════════════════════════════════════════════ */
 
 /* Small things: buttons, fields, chips, cells */
-.btn, .form-input, .badge, .icon-button, .quick-action, .quick-icon,
-.schedule-date-btn, .schedule-cal-btn, .schedule-slot, .schedule-cancel-btn,
+.btn, .form-input, .badge, .schedule-cal-btn, .schedule-slot, .schedule-cancel-btn,
 .admin-mode-tabs, .admin-mode-tabs button, .client-list-row, .live-kind, .session-edit-ex {
   clip-path: var(--cut4);
 }
 
 /* Blocks: cards, panels, rows with content */
-.card, .stat-tile, .command-shell, .empty-panel, .pr-row, .idle-stat,
+.card, .stat-tile, .empty-panel, .pr-row, .idle-stat,
 .app-alert, .schedule-error,
-.client-portfolio-header, .live-cta, .page-hero {
+.client-portfolio-header {
   clip-path: var(--cut6);
 }
 

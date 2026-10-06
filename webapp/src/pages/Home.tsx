@@ -4,20 +4,20 @@ import type {
   AdminBookingSlot, AdminUser,
   AvailabilityResponse, Booking,
   BodyWeightEntry, ExercisePR, LiveWorkout as Live,
-  SessionsListResponse, User, WeekStats, WorkoutSession,
+  SessionsListResponse, User,
 } from '../api/types'
 import Chart from '../components/Chart'
 import ClientPortfolio from '../components/ClientPortfolio'
 import ExerciseProgressChart from '../components/ExerciseProgressChart'
-import { ArrowIcon, BackIcon, BarbellIcon, BarsIcon, CalendarIcon, CheckboxIcon, CloseIcon, ForwardIcon, PersonIcon, PlusIcon, ScalesIcon } from '../components/Icons'
+import { BarbellIcon, BarsIcon, CalendarIcon, CheckboxIcon, CloseIcon, ForwardIcon, PersonIcon, ScalesIcon } from '../components/Icons'
+import TrainTab from '../components/home/TrainTab'
 import LiveStart from '../components/live/LiveStart'
 import LiveWorkout from '../components/live/LiveWorkout'
 import PeriodCompare from '../components/PeriodCompare'
 import SessionCard from '../components/SessionCard'
 import { plural } from '../lib/plural'
-import { isNoteWorkout, noteWorkoutText, sessionVolume } from '../lib/sets'
+import { sessionVolume } from '../lib/sets'
 import { confirmAction, tg } from '../lib/telegram'
-import { mskTime } from '../lib/time'
 
 const INITIAL_LIMIT = 5
 const LIMIT = 5
@@ -58,13 +58,6 @@ const today = new Date()
 const scheduleDays = Array.from({ length: 30 }, (_, i) => {
   return new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + i))
 })
-
-function weekDayLocalDate(weekStartIso: string, weekdayIdx: number): string {
-  const d = new Date(weekStartIso + 'T00:00:00')
-  d.setDate(d.getDate() + weekdayIdx)
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
-}
 
 // ── Component ───────────────────────────────────────────────────────────
 export default function Home() {
@@ -114,33 +107,17 @@ export default function Home() {
   const [adminCancellingId, setAdminCancellingId] = useState<number | null>(null)
   const [adminError, setAdminError] = useState<string | null>(null)
 
-  // Week stats state
-  const [weekStats, setWeekStats] = useState<WeekStats | null>(null)
-  const [weekOffset, setWeekOffset] = useState(0)
-  const [weekLoading, setWeekLoading] = useState(false)
-  const [selectedBarDay, setSelectedBarDay] = useState<number | null>(null)
+  // Bumped when workouts change outside the train tab: it reloads the streak and the calendar
+  const [version, setVersion] = useState(0)
 
   // ── Effects ─────────────────────────────────────────────────────────
-  const loadWeekStats = async (offset: number) => {
-    setWeekLoading(true)
-    try {
-      const ws = await api.get<WeekStats>(`/api/stats/week?week_offset=${offset}&tz_offset=180`)
-      setWeekStats(ws)
-    } catch {
-      // keep old data on error
-    } finally {
-      setWeekLoading(false)
-    }
-  }
-
   useEffect(() => {
     async function loadDashboard() {
-      const [u, s, bw, p, ws] = await Promise.allSettled([
+      const [u, s, bw, p] = await Promise.allSettled([
         api.get<User>('/api/auth/me'),
         api.get<SessionsListResponse>(`/api/sessions?limit=${INITIAL_LIMIT}&offset=0`),
         api.get<BodyWeightEntry[]>('/api/bodyweight?limit=60'),
         api.get<ExercisePR[]>('/api/stats/prs'),
-        api.get<WeekStats>(`/api/stats/week?week_offset=0&tz_offset=180`),
       ])
       if (u.status === 'fulfilled') {
         setUser(u.value)
@@ -158,8 +135,7 @@ export default function Home() {
       }
       if (bw.status === 'fulfilled') setBwEntries(bw.value)
       if (p.status === 'fulfilled') setPrs(p.value)
-      if (ws.status === 'fulfilled') setWeekStats(ws.value)
-      const failed = [u, s, bw, p, ws].find(r => r.status === 'rejected')
+      const failed = [u, s, bw, p].find(r => r.status === 'rejected')
       if (failed?.status === 'rejected') {
         setError(failed.reason instanceof Error ? failed.reason.message : 'API unavailable')
       }
@@ -180,35 +156,19 @@ export default function Home() {
     }
   }, [adminDate])
 
-  useEffect(() => {
-    if (selectedBarDay === null || !weekStats) {
-      setBarDaySessions(null)
-      return
-    }
-    const dateStr = weekDayLocalDate(weekStats.week_start_iso, selectedBarDay)
-    setBarDayLoading(true)
-    api.get<SessionsListResponse>(`/api/sessions?date=${dateStr}&tz_offset=180`)
-      .then(data => setBarDaySessions(data.sessions))
-      .catch(() => setBarDaySessions([]))
-      .finally(() => setBarDayLoading(false))
-  }, [selectedBarDay, weekStats])
-
   // ── Dashboard logic ──────────────────────────────────────────────────
-
-  const [barDaySessions, setBarDaySessions] = useState<WorkoutSession[] | null>(null)
-  const [barDayLoading, setBarDayLoading] = useState(false)
 
   const totalVolume = Math.round(
     sessions.filter(s => s.finished_at).reduce((sum, s) => sum + sessionVolume(s), 0)
   )
 
-  async function refreshFirstPage(week = weekOffset) {
+  async function refreshFirstPage() {
     const data = await api.get<SessionsListResponse>(`/api/sessions?limit=${INITIAL_LIMIT}&offset=0`)
     setSessions(data.sessions)
     setHasMore(data.has_more)
     setOffset(INITIAL_LIMIT)
     setVisibleCount(1)
-    loadWeekStats(week)
+    setVersion(v => v + 1)
   }
 
   async function loadMore() {
@@ -289,10 +249,8 @@ export default function Home() {
 
   async function workoutSaved() {
     setLiveView(null)
-    setWeekOffset(0)
-    setSelectedBarDay(null)
     await Promise.allSettled([
-      refreshFirstPage(0),
+      refreshFirstPage(),
       api.get<ExercisePR[]>('/api/stats/prs').then(setPrs),
     ])
   }
@@ -354,6 +312,20 @@ export default function Home() {
       setAdminError(e instanceof Error ? e.message : 'Ошибка')
     } finally {
       setAdminCancellingId(null)
+    }
+  }
+
+  /** «Записать клиента» / «Записаться на этот день» from the calendar: the schedule of that day. */
+  function bookDay(day: string) {
+    const date = new Date(`${day}T00:00:00Z`)
+    if (user?.is_admin) {
+      setSelectedClient(null)
+      setAdminMode('schedule')
+      setAdminDate(date)
+      setActiveSection('admin')
+    } else {
+      setSelectedDate(date)
+      setActiveSection('schedule')
     }
   }
 
@@ -441,36 +413,12 @@ export default function Home() {
     return map
   }, [monthlyBookings])
 
-  const nextBooking = useMemo(() => {
-    const now = Date.now()
-    return myBookings
-      .filter(b => new Date(b.slot_time + 'Z').getTime() > now)
-      .sort((a, b) => utc(a.slot_time).getTime() - utc(b.slot_time).getTime())[0] ?? null
-  }, [myBookings])
-
   // ── Derived chart data ───────────────────────────────────────────────
   if (loading) return (
     <div className="screen-state"><p className="hint">Загрузка...</p></div>
   )
 
   const currentWeight = bwEntries[bwEntries.length - 1]
-
-  const WEEKDAY_LABELS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
-  const nowMsk = new Date(new Date().toLocaleString('sv-SE', { timeZone: MSK }))
-  const todayWeekday = (nowMsk.getDay() + 6) % 7  // 0=Пн, Moscow time
-  const maxDuration = weekStats
-    ? Math.max(...weekStats.days.map(d => d.duration_min), 1)
-    : 1
-
-  const weekLabel = (() => {
-    if (!weekStats) return ''
-    if (weekOffset === 0) return 'Эта неделя'
-    if (weekOffset === -1) return 'Прошлая неделя'
-    const mon = new Date(weekStats.week_start_iso + 'T00:00:00')
-    const sun = new Date(mon); sun.setDate(sun.getDate() + 6)
-    const fmt = (d: Date) => d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '')
-    return `${fmt(mon)} – ${fmt(sun)}`
-  })()
 
   const bwChart = bwEntries.map(e => ({
     date: utc(e.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, month: 'short', day: 'numeric' }),
@@ -506,152 +454,8 @@ export default function Home() {
       )}
 
       {/* ── Train tab ───────────────────────────────────────────────── */}
-      {activeSection === 'train' && (
-        <section className="command-shell">
-            <div className="command-topline">
-              <div>
-                <span className="command-kicker">Центр управления</span>
-                <h1>{`Готов, ${user?.first_name ?? 'Атлет'}`}</h1>
-              </div>
-            </div>
-
-            <button className={`live-cta${live ? ' live-cta--running' : ''}`} onClick={() => openWorkout()}>
-              <span className="live-cta__icon" aria-hidden="true">{live ? <ArrowIcon size={20} /> : <PlusIcon size={20} />}</span>
-              <span className="live-cta__text">
-                {live ? `Продолжить (начата ${mskTime(live.started_at)})` : 'Начать тренировку'}
-              </span>
-            </button>
-
-            <div style={{ position: 'relative', zIndex: 1, marginTop: 8 }}>
-              <div className="flex-between" style={{ marginBottom: 6 }}>
-                <div>
-                  <span className="hint" style={{ fontSize: 12, fontWeight: 600 }}>За неделю</span>
-                  <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.1 }}>
-                    {weekStats?.total_sessions_week ?? '—'}<span style={{ fontSize: 13, fontWeight: 600, color: 'var(--hint)', marginLeft: 4 }}>трен.</span>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <span style={{ fontSize: 11, color: 'var(--hint)', marginRight: 2 }}>{weekLabel}</span>
-                  <button
-                    onClick={() => { const next = weekOffset - 1; setWeekOffset(next); setSelectedBarDay(null); loadWeekStats(next) }}
-                    disabled={weekLoading}
-                    style={{ background: 'var(--press)', border: 'none', clipPath: 'var(--cut4)', color: weekLoading ? 'var(--hint)' : 'var(--text)', width: 44, height: 44, cursor: 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                    aria-label="Прошлая неделя"
-                  ><BackIcon size={16} /></button>
-                  <button
-                    onClick={() => { const next = weekOffset + 1; setWeekOffset(next); setSelectedBarDay(null); loadWeekStats(next) }}
-                    disabled={weekOffset >= 0 || weekLoading}
-                    style={{ background: 'var(--press)', border: 'none', clipPath: 'var(--cut4)', color: weekOffset >= 0 || weekLoading ? 'var(--hint)' : 'var(--text)', width: 44, height: 44, cursor: weekOffset >= 0 ? 'default' : 'pointer', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                    aria-label="Следующая неделя"
-                  ><ForwardIcon size={16} /></button>
-                </div>
-              </div>
-
-              <div className="week-chart">
-                {WEEKDAY_LABELS.map((label, i) => {
-                  const day = weekStats?.days[i]
-                  const dur = day?.duration_min ?? 0
-                  const hasSession = (day?.sessions_count ?? 0) > 0
-                  const isToday = weekOffset === 0 && i === todayWeekday
-                  const heightPct = hasSession
-                    ? (dur > 0 ? Math.max(4, Math.round(dur / maxDuration * 100)) : 4)
-                    : (isToday ? 5 : 0)
-                  const isSelected = selectedBarDay === i
-                  return (
-                    <div
-                      key={i}
-                      className="week-bar-col"
-                      onClick={() => setSelectedBarDay(prev => prev === i ? null : i)}
-                      style={{ cursor: 'pointer', opacity: selectedBarDay !== null && !isSelected ? 0.4 : 1, transition: 'opacity 0.15s' }}
-                    >
-                      <div className="week-bar-track">
-                        <div
-                          className={`week-bar-fill${hasSession ? ' week-bar-fill--active' : isToday ? ' week-bar-fill--today-empty' : ''}`}
-                          style={{ height: `${heightPct}%` }}
-                        />
-                      </div>
-                      <span
-                        className={`week-bar-label${isToday ? ' week-bar-label--today' : ''}`}
-                        style={isSelected ? { color: 'var(--accent)', fontWeight: 700 } : undefined}
-                      >
-                        {label}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-
-              <div className="divider" style={{ margin: '10px 0 8px' }} />
-
-              <div style={{ display: 'flex', gap: 16, fontSize: 12 }}>
-                <span>
-                  <span style={{ color: 'var(--hint)' }}>Объём </span>
-                  <strong style={{ color: 'var(--green)' }}>{weekStats ? weekStats.total_volume_week.toLocaleString('ru-RU') : '—'} кг</strong>
-                </span>
-                <span>
-                  <span style={{ color: 'var(--hint)' }}>Тренировки </span>
-                  <strong style={{ color: 'var(--accent)' }}>{weekStats?.total_sessions_week ?? '—'}</strong>
-                </span>
-              </div>
-
-              {selectedBarDay !== null && weekStats && (() => {
-                const dateDisplay = new Date(weekDayLocalDate(weekStats.week_start_iso, selectedBarDay) + 'T00:00:00')
-                  .toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
-                return (
-                  <div style={{ marginTop: 12, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-                    <div className="flex-between" style={{ marginBottom: 10 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600 }}>{dateDisplay}</span>
-                      <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} aria-label="Закрыть" onClick={() => setSelectedBarDay(null)}><CloseIcon size={16} /></button>
-                    </div>
-                    {barDayLoading ? (
-                      <p className="hint" style={{ fontSize: 13, margin: '4px 0' }}>Загружаю…</p>
-                    ) : !barDaySessions || barDaySessions.length === 0 ? (
-                      <p className="hint" style={{ fontSize: 13, margin: '4px 0' }}>Тренировок нет</p>
-                    ) : (
-                      barDaySessions.map(s => (
-                        <SessionCard
-                          key={s.id}
-                          session={s}
-                          onDeleted={() => { setSessions(prev => prev.filter(x => x.id !== s.id)); setBarDaySessions(prev => prev ? prev.filter(x => x.id !== s.id) : null); loadWeekStats(weekOffset) }}
-                          onUpdated={updated => { setSessions(prev => prev.map(x => x.id === updated.id ? updated : x)); setBarDaySessions(prev => prev ? prev.map(x => x.id === updated.id ? updated : x) : null); loadWeekStats(weekOffset) }}
-                        />
-                      ))
-                    )}
-                  </div>
-                )
-              })()}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 10 }}>
-              {currentWeight && (
-                <div className="idle-stat">
-                  <span>Вес</span>
-                  <strong>{currentWeight.weight_kg}<em> кг</em></strong>
-                </div>
-              )}
-              {sessions[0]?.finished_at && (
-                <div className="idle-stat">
-                  <span>Последняя</span>
-                  <strong style={{ fontSize: 12, lineHeight: 1.3 }}>
-                    {isNoteWorkout(sessions[0]) ? noteWorkoutText(sessions[0]) : (
-                      <>
-                        {sessions[0].notes || [...sessions[0].exercises].sort((a, b) => a.order - b.order)[0]?.exercise || 'Тренировка'}
-                        <em> · {Math.round(sessionVolume(sessions[0])).toLocaleString('ru-RU')} кг</em>
-                      </>
-                    )}
-                  </strong>
-                </div>
-              )}
-            </div>
-
-            {nextBooking && (
-              <div className="idle-stat" style={{ marginTop: 8 }}>
-                <span>Следующая запись</span>
-                <strong style={{ fontSize: 13 }}>{formatBookingFull(nextBooking.slot_time)}</strong>
-              </div>
-            )}
-
-          </section>
+      {activeSection === 'train' && user && !liveView && (
+        <TrainTab user={user} live={live} version={version} onStart={openWorkout} onBook={bookDay} />
       )}
 
       {/* ── Stats tab ───────────────────────────────────────────────── */}
@@ -672,8 +476,8 @@ export default function Home() {
                 <SessionCard
                   key={s.id}
                   session={s}
-                  onDeleted={() => { setSessions(prev => prev.filter(x => x.id !== s.id)); loadWeekStats(weekOffset) }}
-                  onUpdated={updated => { setSessions(prev => prev.map(x => x.id === updated.id ? updated : x)); loadWeekStats(weekOffset) }}
+                  onDeleted={() => { setSessions(prev => prev.filter(x => x.id !== s.id)); setVersion(v => v + 1) }}
+                  onUpdated={updated => { setSessions(prev => prev.map(x => x.id === updated.id ? updated : x)); setVersion(v => v + 1) }}
                 />
               ))}
               <div style={{ display: 'flex', gap: 8 }}>
