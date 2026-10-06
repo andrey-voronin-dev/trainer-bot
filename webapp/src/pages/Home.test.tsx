@@ -63,9 +63,9 @@ describe('Home: workout in progress', () => {
     mockAthlete()
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Дальше' }))  // «Силовая» is chosen by default
-    const next = await screen.findByRole('button', { name: /Ноги/ })
-    expect(next.getAttribute('aria-pressed')).toBe('true')
+    // one screen: «Силовая» is chosen by default, and so is the next plan
+    expect(await screen.findByLabelText('Выбрано: Ноги')).toBeTruthy()
+    expect(screen.getByRole('radio', { name: 'Силовая' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByRole('button', { name: 'Начать' })).toBeTruthy()
   })
 
@@ -91,7 +91,7 @@ describe('Home: workout in progress', () => {
     })
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: /Продолжить \(начата 18:32\)/ }))
-    const squat = await screen.findByRole('button', { name: /^Присед/ })
-    expect(squat.getAttribute('aria-expanded')).toBe('true')
+    expect(await screen.findByRole('button', { name: /^Записать подход/ })).toBeTruthy()
+    expect(document.querySelector('.lb-ex')!.textContent).toBe('Присед')
   })
 })

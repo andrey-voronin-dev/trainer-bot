@@ -169,6 +169,14 @@ export interface LastSets {
   sets: LastSet[]
 }
 
+/** The heaviest set of the last workout with an exercise (/api/live/last-all). */
+export interface LastTop {
+  exercise: string
+  date: string  // Moscow date, "YYYY-MM-DD"
+  weight_kg: number  // full weight, both sides
+  reps: number
+}
+
 export type LiveSet = Omit<WorkoutSet, 'exercise'>
 
 export interface LiveExercise extends SessionExercise {

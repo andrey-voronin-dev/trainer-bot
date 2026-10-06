@@ -1,23 +1,25 @@
-import { useRef } from 'react'
+import { useRef, type CSSProperties } from 'react'
 import type { Row } from '../../lib/liveRows'
-import { formatNumber } from '../../lib/sets'
 import { CheckIcon } from '../Icons'
 
 interface Props {
   row: Row
-  number: number
-  active: boolean
-  selected: boolean
-  onCheck: () => void
+  number: number  // as people count: a right and a left are one set
+  current: boolean  // the set on the scoreboard
+  color: string  // the colour of the person
   onTap: () => void
   onLongPress: () => void
 }
 
 const LONG_PRESS_MS = 500
 
-/** One set: planned (grey), the active one with the big tick, recorded (green), or
- *  «не сохранено · повторить» after a network error. Long press opens the row menu. */
-export default function SetRow({ row, number, active, selected, onCheck, onTap, onLongPress }: Props) {
+/** A digit-friendly weight: the point, not the comma (DSEG has no comma). */
+export const dsegNumber = (value: number) => String(Math.round(value * 100) / 100)
+
+/** One set in the plan (TR11): number, «16 × 10» in digits, a tick once recorded; the current
+ *  one on the «now» fill in the person's colour. A tap edits the set on the scoreboard, a long
+ *  press opens «разминка / удалить»; a set that did not reach the server says so and retries. */
+export default function SetRow({ row, number, current, color, onTap, onLongPress }: Props) {
   const timer = useRef<number | null>(null)
   const longPressed = useRef(false)
 
@@ -37,40 +39,36 @@ export default function SetRow({ row, number, active, selected, onCheck, onTap, 
     onTap()
   }
 
-  const weight = row.weight === null ? '—' : formatNumber(row.weight) + (row.perSide ? '/ст' : '')
-  const side = row.side === 'R' ? 'П' : row.side === 'L' ? 'Л' : null
-  const cls = ['set-row', `set-row--${row.status}`]
-  if (active) cls.push('set-row--active')
-  if (selected) cls.push('set-row--selected')
+  const weight = row.weight === null ? '—' : dsegNumber(row.weight)
+  const side = row.side === 'R' ? 'п' : row.side === 'L' ? 'л' : null
+  const cls = ['sr', `sr--${row.status}`]
+  if (current) cls.push('sr--current')
 
   return (
-    <li className={cls.join(' ')} aria-current={active ? 'step' : undefined}>
+    <li className={cls.join(' ')} aria-current={current ? 'step' : undefined} style={{ '--pc': color } as CSSProperties}>
       <button
         type="button"
-        className="set-row__body"
+        className="sr__body"
         onClick={tap}
         onPointerDown={startPress}
         onPointerUp={cancelPress}
         onPointerLeave={cancelPress}
         onPointerCancel={cancelPress}
-        onContextMenu={e => { e.preventDefault(); cancelPress(); longPressed.current = false; onLongPress() }}
+        onContextMenu={e => {
+          // a long press on Android and a right click: the same menu, once
+          e.preventDefault()
+          cancelPress()
+          if (!longPressed.current) { longPressed.current = true; onLongPress() }
+        }}
+        aria-label={`Подход ${number}${side ? ` ${side === 'п' ? 'правая' : 'левая'}` : ''}: ${row.weight === null ? 'вес не введён' : weight} на ${row.reps}`}
       >
-        <span className="set-row__no">{number}{side && <em>{side}</em>}</span>
-        <span className="set-row__value">{weight} × {row.reps}</span>
-        {row.warmup && <span className="set-row__tag">разминка</span>}
-        {row.status === 'failed' && <span className="set-row__failed">не сохранено · повторить</span>}
-        {row.status === 'saved' && <span className="set-row__done" role="img" aria-label="записан"><CheckIcon size={22} /></span>}
-        {row.status === 'saving' && <span className="set-row__done set-row__done--pending" role="img" aria-label="сохраняется"><CheckIcon size={22} /></span>}
+        <span className="t-s sr__no">{number}{side && <em>{side}</em>}</span>
+        <span className="n n24 sr__value">{weight}<span className="sr__x">×</span>{row.reps}</span>
+        {row.warmup && <span className="sr__tag">разминка</span>}
+        {row.status === 'failed' && <span className="sr__failed">не сохранено · повторить</span>}
+        {row.status === 'saved' && <span className="sr__done" role="img" aria-label="записан"><CheckIcon size={20} /></span>}
+        {row.status === 'saving' && <span className="sr__done sr__done--pending" role="img" aria-label="сохраняется"><CheckIcon size={20} /></span>}
       </button>
-      {active && (
-        <button
-          type="button"
-          className="set-row__check"
-          aria-label={`Записать подход ${number}`}
-          disabled={row.weight === null}
-          onClick={onCheck}
-        ><CheckIcon size={32} /></button>
-      )}
     </li>
   )
 }

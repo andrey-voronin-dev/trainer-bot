@@ -2,10 +2,13 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LastSets, LiveExercise, LiveSession, LiveWorkout as Live } from '../../api/types'
 import { answerConfirm, bodiesOf, mockApi, requests, type MockRequest, type Route } from '../../test/mockApi'
-import LiveWorkout from './LiveWorkout'
+import LiveWorkout, { shortNames } from './LiveWorkout'
 
 const CURL = 'Подъём гантелей на бицепс'
 const SQUAT = 'Присед'
+const TRICEPS = 'Разгибания на блоке'
+const BENCH = 'Жим лёжа'
+const ROW = 'Тяга в наклоне'
 
 const lastOf = (weight: number, count: number, reps = 10): LastSets => ({
   date: '2026-09-25',
@@ -23,13 +26,13 @@ const client = (exercises = [exercise(SQUAT, { last: lastOf(60, 3, 8) })]): Live
 const workout = (...sessions: LiveSession[]): Live => ({ joint_id: null, started_at: '2026-10-04T15:32:00Z', sessions })
 
 const DICTIONARY = {
-  format: 'trena-exercises', version: 1, groups: ['ноги', 'руки'],
+  format: 'trena-exercises', version: 1, groups: ['ноги', 'грудь', 'спина', 'руки'],
   exercises: [
     { name: SQUAT, group: 'ноги', synonyms: ['приседания', 'squat'], custom: false },
     { name: CURL, group: 'руки', synonyms: ['бицепс на скамье'], custom: false },
-    { name: 'Разгибания на блоке', group: 'руки', synonyms: ['трицепс на блоке', 'французский жим на блоке'], custom: false },
-    { name: 'Жим лёжа', group: 'грудь', synonyms: ['жим штанги лёжа'], custom: false },
-    { name: 'Тяга в наклоне', group: 'спина', synonyms: ['тяга штанги в наклоне'], custom: false },
+    { name: TRICEPS, group: 'руки', synonyms: ['трицепс на блоке', 'французский жим на блоке'], custom: false },
+    { name: BENCH, group: 'грудь', synonyms: ['жим штанги лёжа'], custom: false },
+    { name: ROW, group: 'спина', synonyms: ['тяга штанги в наклоне'], custom: false },
   ],
 }
 
@@ -54,19 +57,46 @@ function setup(live: Live, extra: Record<string, Route> = {}) {
   return { fetchMock, onFinished, onDeleted }
 }
 
-/** Rows of an exercise; without a name — of the exercise with the active row (or the first unfolded). */
-function rows(name?: string) {
-  const lists = screen.queryAllByRole('list', { name: /^Подходы: / })
-  const list = name
-    ? screen.getByRole('list', { name: `Подходы: ${name}` })
-    : lists.find(l => l.querySelector('[aria-current="step"]')) ?? lists[0]
-  return within(list).getAllByRole('listitem')
+// ── The scoreboard ──────────────────────────────────────────────────────
+/** The board of whoever's turn it is (the waiting one is a button). */
+const board = () => document.querySelector('section.lb') as HTMLElement
+const heading = () => board().querySelector('.lb-ex')?.textContent
+/** «12 × 10» as the scoreboard shows it (a point in fractions). */
+const shown = () => {
+  const weight = board().querySelector('.lb-w .sr-only')!.textContent!.replace(' кг', '')
+  const reps = board().querySelector('.lb-r')!.getAttribute('aria-label')!.replace(' повторов', '')
+  return `${weight} × ${reps}`
 }
-const rowTexts = (name?: string) => rows(name).map(r => r.querySelector('.set-row__value')!.textContent)
-const activeIndex = () => rows().findIndex(r => r.getAttribute('aria-current') === 'step')
-const check = (n: number) => fireEvent.click(screen.getByRole('button', { name: `Записать подход ${n}` }))
-/** The exercise being done: the one with the active row, or else the first unfolded one. */
-const heading = () => (document.querySelector('.ex--active .ex__name') ?? document.querySelector('.ex--open .ex__name'))?.textContent
+const recordButton = () => screen.getByRole('button', { name: /^Записать подход/ }) as HTMLButtonElement
+const record = () => fireEvent.click(recordButton())
+const chipNames = () => [...document.querySelectorAll('.lw-chip:not(.lw-chip--plan)')]
+  .map(c => c.getAttribute('aria-label')!.replace(/ \d+\/\d+$/, ''))
+const chip = (name: string) => [...document.querySelectorAll('.lw-chip')].find(c => c.getAttribute('aria-label')?.startsWith(`${name} `)) as HTMLElement
+
+// ── «План» ──────────────────────────────────────────────────────────────
+const openPlan = () => fireEvent.click(screen.getByRole('button', { name: 'Весь план' }))
+const planSheet = () => screen.getByRole('dialog', { name: 'План' })
+const closeSheet = () => { const scrims = document.querySelectorAll('.t-scrim'); fireEvent.click(scrims[scrims.length - 1]) }
+const toggle = (name: string) => within(planSheet()).getByRole('button', { name: new RegExp(`^${name}`) })
+const isOpen = (name: string) => toggle(name).getAttribute('aria-expanded') === 'true'
+const rows = (name: string) => within(screen.getByRole('list', { name: `Подходы: ${name}` })).getAllByRole('listitem')
+const rowTexts = (name: string) => rows(name).map(r => r.querySelector('.sr__value')!.textContent)
+const rowBody = (name: string, i: number) => rows(name)[i].querySelector('.sr__body') as HTMLElement
+/** A long press as Android does it: the finger goes down, then the context menu. */
+function longPress(el: HTMLElement) {
+  fireEvent.pointerDown(el)
+  fireEvent.contextMenu(el)
+}
+const currentRow = (name: string) => rows(name).findIndex(r => r.getAttribute('aria-current') === 'step')
+
+// ── The window of exercises ─────────────────────────────────────────────
+const picker = () => screen.getByRole('dialog', { name: 'Добавить упражнения' })
+const pickRow = (name: string) => within(picker()).getByRole('button', { name: new RegExp(`^${name}`) })
+const pick = (name: string) => fireEvent.click(pickRow(name))
+const markOf = (name: string) => (pickRow(name).getAttribute('aria-pressed') === 'true' ? pickRow(name).querySelector('.pick-ord')!.textContent : null)
+const search = (text: string) => fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: text } })
+const addButton = () => screen.queryByRole('button', { name: /^Добавить \d+$/ })
+
 /** The answer to POST …/exercises: the session with every exercise added so far at the end. */
 function growing(base: LiveSession, lastFor: (name: string) => LastSets | null = () => lastOf(20, 3)) {
   const added: string[] = []
@@ -77,114 +107,167 @@ function growing(base: LiveSession, lastFor: (name: string) => LastSets | null =
   }
 }
 
-/** A row of the exercise window: aria-pressed when marked, the number in the order of taps. */
-const pickRow = (name: string) =>
-  within(screen.getByRole('dialog', { name: 'Добавить упражнение' })).getByRole('button', { name: new RegExp(`^${name}`) })
-const pick = (name: string) => fireEvent.click(pickRow(name))
-const markOf = (name: string) => (pickRow(name).getAttribute('aria-pressed') === 'true' ? pickRow(name).querySelector('.pick-ord')!.textContent : null)
-const search = (text: string) => fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: text } })
-const addButton = () => screen.queryByRole('button', { name: /^Добавить \d+$/ })
+async function openPicker(fetchMock: ReturnType<typeof mockApi>) {
+  await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
+  openPlan()
+  fireEvent.click(within(planSheet()).getByRole('button', { name: 'упражнение' }))
+}
 
-/** The header of an exercise: a tap folds or unfolds it. */
-const header = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) })
-const isOpen = (name: string) => header(name).getAttribute('aria-expanded') === 'true'
-
-describe('Workout screen: rows', () => {
-  it('prefills the rows from the last time', () => {
+describe('The scoreboard', () => {
+  it('shows the next set from the last time: the weight, × reps, the heaviest set of last time', () => {
     setup(workout(me()))
     expect(heading()).toBe(CURL)
-    expect(screen.getByText('прошлый раз 25.09: 12×10 ×5')).toBeTruthy()
-    expect(rowTexts()).toEqual(Array(5).fill('12 × 10'))
-    expect(activeIndex()).toBe(0)
+    expect(screen.getByText('прошлый раз 12 × 10')).toBeTruthy()
+    expect(shown()).toBe('12 × 10')
+    expect(recordButton().textContent).toBe('Записать подход 1')
+
+    openPlan()
+    expect(rowTexts(CURL)).toEqual(Array(5).fill('12×10'))
   })
 
-  it('first time: five rows of 10 with no weight, ✓ waits for the weight', () => {
-    setup(workout(me([exercise(CURL, { last: null })])))
-    expect(rowTexts()).toEqual(Array(5).fill('— × 10'))
-    const checkButton = screen.getByRole('button', { name: 'Записать подход 1' }) as HTMLButtonElement
-    expect(checkButton.disabled).toBe(true)
+  it('«прошлый раз» is the heaviest working set of the last workout, not a record', () => {
+    const last: LastSets = {
+      date: '2026-09-25',
+      sets: [
+        { weight_kg: 20, per_side: false, reps: 10, side: null, warmup: true },
+        { weight_kg: 50, per_side: false, reps: 8, side: null, warmup: false },
+        { weight_kg: 55, per_side: false, reps: 6, side: null, warmup: false },
+      ],
+    }
+    setup(workout(me([exercise(SQUAT, { last })])))
+    expect(screen.getByText('прошлый раз 55 × 6')).toBeTruthy()
+    expect(shown()).toBe('20 × 10')  // the first set to do is the warm-up, as last time
+  })
 
-    fireEvent.change(screen.getByLabelText('Вес, кг'), { target: { value: '7,5' } })
-    fireEvent.blur(screen.getByLabelText('Вес, кг'))
-    expect(checkButton.disabled).toBe(false)
-    expect(rowTexts()).toEqual(Array(5).fill('7,5 × 10'))
+  it('first time: no weight, «Записать» waits for it; «кг…» types it in', () => {
+    setup(workout(me([exercise(CURL, { last: null })])))
+    expect(screen.getByText('впервые — введи вес')).toBeTruthy()
+    expect(recordButton().disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ввести вес' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Вес, кг' }), { target: { value: '7,5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }))
+
+    expect(recordButton().disabled).toBe(false)
+    expect(shown()).toBe('7.5 × 10')
+    openPlan()
+    expect(rowTexts(CURL)).toEqual(Array(5).fill('7.5×10'))
+  })
+
+  it('no «вес на сторону»: an older per-side weight comes as the full weight, new sets go per_side: false', async () => {
+    const last: LastSets = {
+      date: '2026-09-25',
+      sets: [{ weight_kg: 20, per_side: true, reps: 12, side: null, warmup: false }],
+    }
+    const { fetchMock } = setup(workout(me([exercise(CURL, { last })])))
+    expect(screen.queryByRole('button', { name: /на сторону/ })).toBeNull()
+    expect(shown()).toBe('40 × 12')
+    expect(screen.getByText('прошлый раз 40 × 12')).toBeTruthy()
+
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[0]).toMatchObject({ weight_kg: 40, per_side: false })
+  })
+
+  it('the header: the muscle groups and the time in the gym; the row of exercises with recorded / planned', () => {
+    vi.setSystemTime(new Date('2026-10-04T16:13:00Z'))
+    try {
+      setup(workout(me([exercise(CURL), exercise(SQUAT, { order: 2 })])))
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(screen.getByText('0:41 в зале')).toBeTruthy()
+    expect(chipNames()).toEqual([CURL, SQUAT])
+    expect(chip(CURL).getAttribute('aria-current')).toBe('true')
+    expect(chip(SQUAT).textContent).toBe('Присед 0/5')
+  })
+
+  it('short names in the row tell the exercises apart', () => {
+    expect(shortNames(['Румынская тяга', 'Подъём на носки', 'Подъём ног в висе', 'Присед'])).toEqual({
+      'Румынская тяга': 'Румынская', 'Подъём на носки': 'Подъём на носки', 'Подъём ног в висе': 'Подъём ног', 'Присед': 'Присед',
+    })
   })
 })
 
-describe('Workout screen: ✓ records one set', () => {
-  it('✓ sends the set and makes the next row active', async () => {
+describe('Recording a set', () => {
+  it('«Записать подход» sends the set and the next one goes on the scoreboard', async () => {
     const { fetchMock } = setup(workout(me()))
 
-    check(1)
+    record()
 
-    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
-    const [body] = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
+    const [body] = await waitFor(() => {
+      const sent = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
+      expect(sent).toHaveLength(1)
+      return sent
+    })
     expect(body).toEqual({
       client_uid: expect.stringMatching(/^[0-9a-f-]{36}$/), exercise: CURL, set_no: 1,
       weight_kg: 12, per_side: false, reps: 10, side: null, warmup: false,
     })
-    expect(activeIndex()).toBe(1)
-    expect(screen.getByRole('button', { name: 'Записать подход 2' })).toBeTruthy()
+    expect(recordButton().textContent).toBe('Записать подход 2')
+    expect(screen.getByRole('status').textContent).toContain('Подход 1 записан · 12 × 10')
+    expect(chip(CURL).textContent).toBe('Подъём 1/5')
 
-    check(2)
+    record()
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
     const second = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[1]
     expect(second.set_no).toBe(2)
     expect(second.client_uid).not.toBe(body.client_uid)
   })
 
-  it('a changed weight goes to the rows not recorded yet; recorded rows keep theirs', async () => {
+  it('a changed weight goes to the sets not recorded yet; recorded ones keep theirs; reps do not carry over', async () => {
     setup(workout(me()))
-    check(1)
-    await waitFor(() => expect(activeIndex()).toBe(1))
-
+    record()
     fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))
     fireEvent.click(screen.getByRole('button', { name: 'Вес +0,5' }))
-    expect(rowTexts()).toEqual(['12 × 10', '15 × 10', '15 × 10', '15 × 10', '15 × 10'])
-
+    expect(shown()).toBe('15 × 10')
     fireEvent.click(screen.getByRole('button', { name: 'Повторы −1' }))
-    expect(rowTexts()).toEqual(['12 × 10', '15 × 9', '15 × 10', '15 × 10', '15 × 10'])  // reps do not carry over
+    expect(shown()).toBe('15 × 9')
 
-    const weight = screen.getByLabelText('Вес, кг')
-    fireEvent.focus(weight)
-    fireEvent.change(weight, { target: { value: '16,5' } })
-    fireEvent.keyDown(weight, { key: 'Enter' })
-    fireEvent.blur(weight)
-    expect(rowTexts()).toEqual(['12 × 10', '16,5 × 9', '16,5 × 10', '16,5 × 10', '16,5 × 10'])
+    openPlan()
+    expect(rowTexts(CURL)).toEqual(['12×10', '15×9', '15×10', '15×10', '15×10'])
   })
 
-  it('«по очереди» switches to the next participant after ✓', async () => {
+  it('«по очереди» switches to the other person after a set; off — stays', async () => {
     const { fetchMock } = setup(workout(me(), client()))
     expect(screen.getByRole('button', { name: 'по очереди' }).getAttribute('aria-pressed')).toBe('true')
-    expect(heading()).toBe(CURL)
+    expect(board().getAttribute('aria-label')).toBe('Тренер: ход')
+    expect(screen.getByRole('button', { name: 'Иван: ждёт' })).toBeTruthy()
 
-    check(1)
+    record()
+    expect(board().getAttribute('aria-label')).toBe('Иван: ход')
     expect(heading()).toBe(SQUAT)
-    expect(screen.getByRole('button', { name: 'Иван' }).getAttribute('aria-pressed')).toBe('true')
-    expect(rowTexts()).toEqual(['60 × 8', '60 × 8', '60 × 8'])
+    expect(shown()).toBe('60 × 8')
 
-    check(1)
+    record()
     expect(heading()).toBe(CURL)
-    expect(activeIndex()).toBe(1)  // my next set
+    expect(recordButton().textContent).toBe('Записать подход 2')  // my next set
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/sets')).toHaveLength(1))
     expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/sets')[0]).toMatchObject({ exercise: SQUAT, weight_kg: 60, reps: 8 })
 
     fireEvent.click(screen.getByRole('button', { name: 'по очереди' }))
-    check(2)
+    record()
     expect(heading()).toBe(CURL)  // alternation is off: stays with me
   })
 
-  it('«Отменить» deletes the set and the row is planned again', async () => {
+  it('a tap on the waiting card makes it that person\'s turn', () => {
+    setup(workout(me(), client()))
+    fireEvent.click(screen.getByRole('button', { name: 'Иван: ждёт' }))
+    expect(board().getAttribute('aria-label')).toBe('Иван: ход')
+    expect(chipNames()).toEqual([SQUAT])  // the row of exercises is his
+  })
+
+  it('«Отменить» deletes the set and the set is planned again', async () => {
     const { fetchMock } = setup(workout(me(), client()), { 'DELETE /api/live/sets/900': null })
-    check(1)
+    record()
     expect(heading()).toBe(SQUAT)
-    expect(screen.getByRole('status').textContent).toContain('Я: подход 1 записан')
+    expect(screen.getByRole('status').textContent).toContain('Тренер: подход 1 записан')
 
     fireEvent.click(screen.getByRole('button', { name: 'Отменить' }))
 
     await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
     await waitFor(() => expect(heading()).toBe(CURL))  // back where the set was recorded
-    expect(activeIndex()).toBe(0)
+    expect(recordButton().textContent).toBe('Записать подход 1')
     expect(screen.queryByRole('status')).toBeNull()
   })
 
@@ -192,7 +275,7 @@ describe('Workout screen: ✓ records one set', () => {
     vi.useFakeTimers()
     try {
       setup(workout(me()))
-      check(1)
+      record()
       expect(screen.getByRole('button', { name: 'Отменить' })).toBeTruthy()
       await vi.advanceTimersByTimeAsync(3000)
       expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()
@@ -201,7 +284,7 @@ describe('Workout screen: ✓ records one set', () => {
     }
   })
 
-  it('a network error marks the row «не сохранено · повторить»; a tap repeats the same request', async () => {
+  it('a network error: «Подход 1 не сохранён» with «Повторить», which repeats the same request', async () => {
     let attempts = 0
     const { fetchMock } = setup(workout(me()), {
       'POST /api/live/sessions/41/sets': (req: MockRequest) => {
@@ -211,437 +294,293 @@ describe('Workout screen: ✓ records one set', () => {
       },
     })
 
-    check(1)
-    const failed = await screen.findByText('не сохранено · повторить')
-    expect(activeIndex()).toBe(1)  // the workout goes on
+    record()
+    expect(await screen.findByText('Подход 1 не сохранён')).toBeTruthy()
+    expect(recordButton().textContent).toBe('Записать подход 2')  // the workout goes on
+    openPlan()
+    expect(within(rows(CURL)[0]).getByText('не сохранено · повторить')).toBeTruthy()
+    closeSheet()
 
-    fireEvent.click(failed.closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Повторить' }))
 
-    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
+    await waitFor(() => expect(screen.queryByText('Подход 1 не сохранён')).toBeNull())
     const [first, retry] = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
     expect(retry).toEqual(first)
-    expect(screen.queryByText('не сохранено · повторить')).toBeNull()
-  })
-})
-
-describe('Workout screen: rows menu and toggles', () => {
-  it('long press: a row becomes a warm-up, or is deleted', async () => {
-    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': null, 'DELETE /api/live/sets/900': null })
-
-    fireEvent.contextMenu(rows()[4].querySelector('.set-row__body')!)
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Подход 5' })).getByRole('button', { name: 'Удалить' }))
-    expect(rows()).toHaveLength(4)
-
-    fireEvent.contextMenu(rows()[0].querySelector('.set-row__body')!)
-    fireEvent.click(screen.getByRole('button', { name: 'Разминка' }))
-    expect(within(rows()[0]).getByText('разминка')).toBeTruthy()
-    check(1)
-    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[0].warmup).toBe(true)
-
-    // a recorded set: warm-up off is a PATCH, delete asks first
-    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
-    fireEvent.contextMenu(rows()[0].querySelector('.set-row__body')!)
-    fireEvent.click(screen.getByRole('button', { name: 'Не разминка' }))
-    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ warmup: false }]))
-
-    const confirm = answerConfirm(true)
-    fireEvent.contextMenu(rows()[0].querySelector('.set-row__body')!)
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
-    await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
-    expect(confirm).toHaveBeenCalledWith('Удалить подход 1 (12×10)? Это нельзя отменить.')
-    expect(rows()).toHaveLength(3)
+    openPlan()
+    expect(within(rows(CURL)[0]).getByLabelText('записан')).toBeTruthy()
   })
 
-  it('«вес на сторону» shows the total; «по сторонам П/Л» makes pairs with one numbering', async () => {
-    const { fetchMock } = setup(workout(me([exercise(CURL, { last: lastOf(25, 2) })])))
+  it('after the last planned set the next exercise with sets to do goes on the scoreboard', async () => {
+    const { fetchMock } = setup(workout(me([exercise(CURL, { last: lastOf(12, 2) }), exercise(TRICEPS, { order: 2, last: lastOf(25, 3, 12) })])))
 
-    fireEvent.click(screen.getByRole('button', { name: 'вес на сторону' }))
-    expect(screen.getByText('= 50 кг всего')).toBeTruthy()
-    expect(rowTexts()).toEqual(['25/ст × 10', '25/ст × 10'])
+    record()
+    record()
 
-    fireEvent.click(screen.getByRole('button', { name: 'по сторонам П/Л' }))
-    expect(rows().map(r => r.querySelector('.set-row__no')!.textContent)).toEqual(['1П', '2Л', '3П', '4Л'])
-
-    check(1)
-    check(2)
+    expect(heading()).toBe(TRICEPS)
+    expect(shown()).toBe('25 × 12')
+    expect(recordButton().textContent).toBe('Записать подход 1')
+    expect(chip(CURL).querySelector('span')!.style.color).toBe('var(--green)')  // 2/2 in green
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets').map(b => [b.set_no, b.side, b.per_side]))
-      .toEqual([[1, 'R', true], [2, 'L', true]])
   })
 
-  it('takes «вес на сторону» and sides from the last time', () => {
-    const last: LastSets = {
-      date: '2026-09-25',
-      sets: [
-        { weight_kg: 20, per_side: true, reps: 12, side: 'R', warmup: false },
-        { weight_kg: 20, per_side: true, reps: 12, side: 'L', warmup: false },
-      ],
-    }
-    setup(workout(me([exercise(CURL, { last })])))
-    expect(screen.getByRole('button', { name: 'вес на сторону' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('button', { name: 'по сторонам П/Л' }).getAttribute('aria-pressed')).toBe('true')
-    expect(rows().map(r => r.querySelector('.set-row__no')!.textContent)).toEqual(['1П', '2Л'])
+  it('«Отменить» after the last set brings the exercise back', async () => {
+    setup(workout(me([exercise(CURL, { last: lastOf(12, 1) }), exercise(TRICEPS, { order: 2 })])), { 'DELETE /api/live/sets/900': null })
+    record()
+    expect(heading()).toBe(TRICEPS)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }))
+
+    await waitFor(() => expect(heading()).toBe(CURL))
   })
 
-  it('a recorded set is corrected with a PATCH', async () => {
-    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': null })
-    check(1)
-    await waitFor(() => expect(within(rows()[0]).getByLabelText('записан')).toBeTruthy())
-
-    fireEvent.click(rows()[0].querySelector('.set-row__body')!)
-    expect(screen.getByText('Правка подхода 1')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Повторы −1' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
-
-    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ weight_kg: 12, reps: 9 }]))
-    await waitFor(() => expect(rowTexts()[0]).toBe('12 × 9'))
-    expect(rowTexts()[1]).toBe('12 × 10')  // a correction does not carry over
-  })
-})
-
-describe('Workout screen: exercise marks and list', () => {
-  it('effort and note are PATCHed on the exercise', async () => {
-    const marked = (fields: object) => ({ ...me(), exercises: [{ ...exercise(CURL), ...fields }] })
-    const { fetchMock } = setup(workout(me()), {
-      [`PATCH /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`]: ({ body }: MockRequest) => marked(body),
-    })
-    const url = `PATCH /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`
-
-    fireEvent.click(screen.getByRole('button', { name: 'отказ с первого' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'отказ с первого' }).getAttribute('aria-pressed')).toBe('true'))
-
-    fireEvent.click(screen.getByRole('button', { name: 'заметка' }))
-    fireEvent.change(screen.getByLabelText('Заметка'), { target: { value: 'локти прижать' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
-    await screen.findByText('локти прижать')
-
-    expect(bodiesOf(fetchMock, url)).toEqual([{ effort: 'fail_first' }, { note: 'локти прижать' }])
-  })
-
-  it('«+ упражнение» finds by synonym ignoring case and ё; «Добавить новое» saves name and group', async () => {
-    const withExercise = (name: string, group?: string) => ({
-      ...me(), exercises: [exercise(CURL), exercise(name, { order: 2, last: null, ...(group ? {} : {}) })],
-    })
-    const { fetchMock } = setup(workout(me()), {
-      'POST /api/live/sessions/41/exercises': ({ body }: MockRequest) => withExercise(body.exercise),
-      'POST /api/exercises/custom': ({ body }: MockRequest) => ({ name: body.name, group: body.group, synonyms: [], custom: true }),
-    })
-    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
-
-    fireEvent.click(screen.getByRole('button', { name: 'упражнение' }))
-    search('ФРАНЦУЗСКИЙ')
-    pick('Разгибания на блоке')
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
-
-    await waitFor(() => expect(heading()).toBe('Разгибания на блоке'))
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: 'Разгибания на блоке' }])
-
-    fireEvent.click(screen.getByRole('button', { name: 'упражнение' }))
-    fireEvent.change(screen.getByLabelText('Поиск упражнения'), { target: { value: 'Тяга Ёлкина' } })
-    const picker = screen.getByRole('dialog', { name: 'Добавить упражнение' })
-    expect(within(picker).queryByRole('button', { name: /Разгибания/ })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить новое: «Тяга Ёлкина»' }))
-    fireEvent.click(screen.getByRole('button', { name: 'руки' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Сохранить и отметить' }))
-
-    // saved and marked, the window is back at the search; nothing is added yet
-    expect(await screen.findByLabelText('Поиск упражнения')).toBeTruthy()
-    expect(markOf('Тяга Ёлкина')).toBe('1')
-    expect(bodiesOf(fetchMock, 'POST /api/exercises/custom')).toEqual([{ name: 'Тяга Ёлкина', group: 'руки' }])
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toHaveLength(1)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
-    await waitFor(() => expect(heading()).toBe('Тяга Ёлкина'))
-  })
-
-})
-
-describe('Workout screen: finish', () => {
-  it('«Завершить» shows a summary per participant, then finishes the workout', async () => {
-    const { fetchMock, onFinished } = setup(workout(me(), client()), { 'POST /api/live/finish': { finished: [41], deleted: [42] } })
-    fireEvent.click(screen.getByRole('button', { name: 'по очереди' }))  // stay with me
-    check(1)
-    check(2)
-    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
-    const summary = screen.getByRole('dialog', { name: 'Завершить тренировку?' })
-    expect(within(summary).getByText('1 упражнение · 2 подхода')).toBeTruthy()
-    expect(within(summary).getByText('12×10 ×2')).toBeTruthy()
-    expect(within(summary).getByText('Иван')).toBeTruthy()
-    expect(within(summary).getByText('Нет ни одного подхода — эта тренировка не сохранится.')).toBeTruthy()
-
-    fireEvent.click(within(summary).getByRole('button', { name: 'Завершить' }))
-    await waitFor(() => expect(onFinished).toHaveBeenCalled())
-    expect(requests(fetchMock)).toContain('POST /api/live/finish')
-  })
-})
-
-describe('Joint workout: «И <имя> тоже» and whose set it is', () => {
-  const TRICEPS = 'Разгибания на блоке'
-  const BORIS: LiveSession = { session_id: 43, user: { id: 7, first_name: 'Борис' }, exercises: [exercise('Жим лёжа')] }
-  /** Each person's session after the exercise is added: rows come from their own last time. */
-  const addedRoutes = {
-    'POST /api/live/sessions/41/exercises': ({ body }: MockRequest) =>
-      me([exercise(CURL), exercise(body.exercise, { order: 2, last: lastOf(25, 4, 12) })]),
-    'POST /api/live/sessions/42/exercises': ({ body }: MockRequest) =>
-      client([exercise(SQUAT, { last: lastOf(60, 3, 8) }), exercise(body.exercise, { order: 2, last: lastOf(30, 3, 10) })]),
-  }
-  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
-
-  async function openPicker(fetchMock: ReturnType<typeof mockApi>) {
-    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
-    fireEvent.click(screen.getByRole('button', { name: 'упражнение' }))
-  }
-
-  async function pickTriceps(fetchMock: ReturnType<typeof mockApi>, also: string[] = []) {
-    await openPicker(fetchMock)
-    search('трицепс')
-    pick(TRICEPS)
-    for (const name of also) fireEvent.click(box(name))
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
-  }
-
-  it('the exercise goes to the current person only by default', async () => {
-    const { fetchMock } = setup(workout(me(), client()), addedRoutes)
-
-    await openPicker(fetchMock)
-    search('трицепс')
-    pick(TRICEPS)
-    expect(box('И Иван тоже').checked).toBe(false)
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
-
-    await waitFor(() => expect(heading()).toBe(TRICEPS))
-    expect(rowTexts()).toEqual(Array(4).fill('25 × 12'))
-    expect(requests(fetchMock)).not.toContain('POST /api/live/sessions/42/exercises')
-    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    expect(heading()).toBe(SQUAT)  // Ivan goes on with his own exercise
-  })
-
-  it('«И Иван тоже» adds it to Ivan as well, with rows from his own last time', async () => {
-    const { fetchMock } = setup(workout(me(), client()), addedRoutes)
-
-    await pickTriceps(fetchMock, ['И Иван тоже'])
-
-    await waitFor(() => expect(heading()).toBe(TRICEPS))
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: TRICEPS }])
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises')).toEqual([{ exercise: TRICEPS }])
-
-    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    expect(heading()).toBe(SQUAT)  // his squat is not finished: he is not pulled out of it
-    fireEvent.click(header(TRICEPS))  // added to his list, folded
-    expect(rowTexts(TRICEPS)).toEqual(Array(3).fill('30 × 10'))
-  })
-
-  it('a participant whose exercise is done moves to the added one', async () => {
+  it('a chip in the row puts that exercise on the scoreboard; all done — «Ещё подход»', () => {
     const doneSquat = exercise(SQUAT, {
       last: lastOf(60, 1, 8),
       sets: [{ id: 5, set_no: 1, weight_kg: 60, per_side: false, reps: 8, side: null, warmup: false, rpe: null, client_uid: 'done' }],
     })
-    const { fetchMock } = setup(workout(me(), client([doneSquat])), addedRoutes)
-
-    await pickTriceps(fetchMock, ['И Иван тоже'])
-
-    await waitFor(() => expect(heading()).toBe(TRICEPS))
-    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    expect(heading()).toBe(TRICEPS)
-    expect(rowTexts()).toEqual(Array(3).fill('30 × 10'))
-  })
-
-  it('the boxes are off every time the window opens', async () => {
-    const { fetchMock } = setup(workout(me(), client()))
-    await openPicker(fetchMock)
-    pick(TRICEPS)
-    fireEvent.click(box('И Иван тоже'))
-    expect(box('И Иван тоже').checked).toBe(true)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
-    fireEvent.click(screen.getByRole('button', { name: 'упражнение' }))
-    pick(TRICEPS)
-
-    expect(box('И Иван тоже').checked).toBe(false)
-  })
-
-  it('one box per other participant; none when one person trains', async () => {
-    const { fetchMock } = setup(workout(me(), client(), BORIS))
-    await openPicker(fetchMock)
-    pick(TRICEPS)
-    expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И Иван тоже', 'И Борис тоже'])
-
-    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    fireEvent.click(screen.getByRole('button', { name: 'упражнение' }))
-    pick(TRICEPS)
-    expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И я тоже', 'И Борис тоже'])
-
-    cleanup()
-    const alone = setup(workout(me()))
-    await openPicker(alone.fetchMock)
-    pick(TRICEPS)
-    expect(screen.queryByRole('checkbox')).toBeNull()
-  })
-
-  it('no big name above the exercise; the tab and the exercise frame are in the colour of the person', () => {
-    setup(workout(me(), client()))
-    const root = () => document.querySelector('.live') as HTMLElement
-    const colour = () => root().style.getPropertyValue('--person')
-    const chipColour = (name: string) => screen.getByRole('button', { name }).style.getPropertyValue('--chip')
-
-    expect(document.querySelector('.live__person')).toBeNull()
-    expect(root().classList.contains('live--person')).toBe(true)  // coloured tab and exercise frame
-    expect(colour()).toBe(chipColour('Я'))
-    expect(chipColour('Иван')).not.toBe(chipColour('Я'))
-
-    check(1)  // alternation moves to Ivan
-    expect(colour()).toBe(chipColour('Иван'))
-
-    cleanup()
-    setup(workout(me()))
-    expect(root().classList.contains('live--person')).toBe(false)  // one person: no colours needed
+    setup(workout(me([exercise(CURL), { ...doneSquat, order: 2 }])))
+    fireEvent.click(chip(SQUAT))
+    expect(heading()).toBe(SQUAT)
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё подход' }))
+    expect(recordButton().textContent).toBe('Записать подход 2')
   })
 })
 
-describe('The list of exercises: each folds, the header sums it up', () => {
-  const TRICEPS = 'Разгибания на блоке'
-  const recordedSet = (id: number, set_no: number) =>
-    ({ id, set_no, weight_kg: 12, per_side: false, reps: 10, side: null, warmup: false, rpe: null, client_uid: `s-${id}` })
+describe('«План»: the whole workout in a sheet', () => {
+  it('opens with the exercise on the scoreboard unfolded; a tap folds and unfolds, unfolding puts it on the scoreboard', () => {
+    setup(workout(me([exercise(CURL), exercise(TRICEPS, { order: 2 })])))
+    openPlan()
+    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([true, false])
+    expect(currentRow(CURL)).toBe(0)
+    expect(within(toggle(TRICEPS)).getByLabelText('записано 0 из 5')).toBeTruthy()
 
-  it('opens with the first exercise that has sets to do unfolded, the rest folded', () => {
+    fireEvent.click(toggle(TRICEPS))
+    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([true, true])
+    expect(heading()).toBe(TRICEPS)
+
+    fireEvent.click(toggle(CURL))
+    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([false, true])
+  })
+
+  it('opens with the first exercise that has sets to do', () => {
+    const recordedSet = (id: number, set_no: number) =>
+      ({ id, set_no, weight_kg: 12, per_side: false, reps: 10, side: null, warmup: false, rpe: null, client_uid: `s-${id}` })
     const doneCurl = exercise(CURL, { last: lastOf(12, 2), sets: [recordedSet(1, 1), recordedSet(2, 2)] })
     setup(workout(me([doneCurl, exercise(SQUAT, { order: 2 }), exercise(TRICEPS, { order: 3 })])))
 
-    expect([CURL, SQUAT, TRICEPS].map(isOpen)).toEqual([false, true, false])
     expect(heading()).toBe(SQUAT)
-    expect(screen.queryByRole('button', { name: /‹ пред|след\./ })).toBeNull()  // no prev / next any more
+    openPlan()
+    expect([CURL, SQUAT, TRICEPS].map(isOpen)).toEqual([false, true, false])
+    expect(within(toggle(CURL)).getByLabelText('записано 2 из 2').classList.contains('is-done')).toBe(true)
   })
 
-  it('a tap on the header folds and unfolds; several can be open at once', () => {
-    setup(workout(me([exercise(CURL), exercise(TRICEPS, { order: 2 })])))
-    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([true, false])
-    expect(screen.queryByRole('list', { name: `Подходы: ${TRICEPS}` })).toBeNull()
+  it('long press: a set becomes a warm-up, or is deleted; a recorded one asks first', async () => {
+    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': null, 'DELETE /api/live/sets/900': null })
+    openPlan()
 
-    fireEvent.click(header(TRICEPS))
-    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([true, true])
-    expect(rowTexts(TRICEPS)).toHaveLength(5)
+    longPress(rowBody(CURL, 4))
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Подход 5' })).getByRole('button', { name: 'Удалить' }))
+    expect(rows(CURL)).toHaveLength(4)
 
-    fireEvent.click(header(CURL))
-    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([false, true])
+    longPress(rowBody(CURL, 0))
+    fireEvent.click(screen.getByRole('button', { name: 'Разминка' }))
+    expect(within(rows(CURL)[0]).getByText('разминка')).toBeTruthy()
+    closeSheet()
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[0].warmup).toBe(true)
+
+    openPlan()
+    await waitFor(() => expect(within(rows(CURL)[0]).getByLabelText('записан')).toBeTruthy())
+    longPress(rowBody(CURL, 0))
+    fireEvent.click(screen.getByRole('button', { name: 'Не разминка' }))
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ warmup: false }]))
+
+    const confirm = answerConfirm(true)
+    longPress(rowBody(CURL, 0))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
+    await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
+    expect(confirm).toHaveBeenCalledWith('Удалить подход 1 (12 × 10)? Это нельзя отменить.')
+    expect(rows(CURL)).toHaveLength(3)
   })
 
-  it('the header shows recorded / planned, what was recorded and ✓ when everything is in', async () => {
-    setup(workout(me([exercise(CURL, { last: lastOf(12, 3) })])))
-    const meta = () => header(CURL).querySelector('.ex__meta')!.textContent
+  it('a recorded set tapped in the plan is corrected on the scoreboard and PATCHed', async () => {
+    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': null })
+    record()
+    openPlan()
+    await waitFor(() => expect(within(rows(CURL)[0]).getByLabelText('записан')).toBeTruthy())
 
-    expect(meta()).toBe('0/3')
-    check(1)
-    check(2)
-    expect(meta()).toBe('2/312×10 ×2')
-    expect(within(header(CURL)).queryByLabelText('всё записано')).toBeNull()
+    fireEvent.click(rowBody(CURL, 0))
+    expect(screen.queryByRole('dialog', { name: 'План' })).toBeNull()
+    expect(screen.getByText('Правка подхода 1')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Повторы −1' }))
+    expect(shown()).toBe('12 × 9')
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить подход 1' }))
 
-    check(3)
-    await waitFor(() => expect(within(header(CURL)).getByLabelText('всё записано')).toBeTruthy())
-    expect(header(CURL).querySelector('.ex__summary')!.textContent).toBe('12×10 ×3')
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ weight_kg: 12, reps: 9, per_side: false }]))
+    await waitFor(() => expect(recordButton().textContent).toBe('Записать подход 2'))
+    openPlan()
+    expect(rowTexts(CURL).slice(0, 2)).toEqual(['12×9', '12×10'])  // a correction does not carry over
   })
 
-  it('after the last planned set the exercise folds and the next one unfolds with its first row active', async () => {
-    const { fetchMock } = setup(workout(me([exercise(CURL, { last: lastOf(12, 2) }), exercise(TRICEPS, { order: 2, last: lastOf(25, 3, 12) })])))
+  it('a later set tapped in the plan is set up in advance; «Готово» goes back to recording', () => {
+    setup(workout(me()))
+    openPlan()
+    fireEvent.click(rowBody(CURL, 2))
+    expect(screen.getByText('подход 3 заранее')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }))
 
-    check(1)
-    check(2)
+    expect(recordButton().textContent).toBe('Записать подход 1')
+    openPlan()
+    expect(rowTexts(CURL)).toEqual(['12×10', '12×10', '14.5×10', '14.5×10', '14.5×10'])
+  })
 
-    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([false, true])
-    expect(heading()).toBe(TRICEPS)
-    expect(activeIndex()).toBe(0)
-    expect(within(screen.getByRole('list', { name: `Подходы: ${TRICEPS}` })).getByRole('button', { name: 'Записать подход 1' })).toBeTruthy()
+  it('«по сторонам»: every set is a right and a left with one number', async () => {
+    const { fetchMock } = setup(workout(me([exercise(CURL, { last: lastOf(25, 2) })])))
+    fireEvent.click(screen.getByRole('button', { name: 'по сторонам' }))
+    expect(screen.getByRole('button', { name: 'по сторонам' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByLabelText('сейчас правая')).toBeTruthy()
+
+    record()
+    expect(screen.getByRole('status').textContent).toContain('Правая записана · 25 × 10')
+    expect(screen.getByLabelText('сейчас левая')).toBeTruthy()
+    expect(recordButton().textContent).toBe('Записать подход 1')
+    record()
+
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets').map(b => [b.set_no, b.side, b.per_side]))
+      .toEqual([[1, 'R', false], [2, 'L', false]])
+    openPlan()
+    expect(rows(CURL).map(r => r.querySelector('.sr__no')!.textContent)).toEqual(['1п', '1л', '2п', '2л'])
   })
 
-  it('«Отменить» after the last set brings the exercise back unfolded', async () => {
-    setup(workout(me([exercise(CURL, { last: lastOf(12, 1) }), exercise(TRICEPS, { order: 2 })])), { 'DELETE /api/live/sets/900': null })
-    check(1)
-    expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([false, true])
-
-    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }))
-
-    await waitFor(() => expect([isOpen(CURL), isOpen(TRICEPS)]).toEqual([true, false]))
-    expect(heading()).toBe(CURL)
+  it('takes the sides from the last time', () => {
+    const last: LastSets = {
+      date: '2026-09-25',
+      sets: [
+        { weight_kg: 20, per_side: false, reps: 12, side: 'R', warmup: false },
+        { weight_kg: 20, per_side: false, reps: 12, side: 'L', warmup: false },
+      ],
+    }
+    setup(workout(me([exercise(CURL, { last })])))
+    expect(screen.getByRole('button', { name: 'по сторонам' }).getAttribute('aria-pressed')).toBe('true')
+    openPlan()
+    expect(rows(CURL).map(r => r.querySelector('.sr__no')!.textContent)).toEqual(['1п', '1л'])
   })
 
-  it('the bin is on the unfolded exercise only; it asks inside the app and removes the exercise with its sets', async () => {
+  it('the bin on the unfolded exercise asks inside the app and removes it with its sets', async () => {
     const remaining = me([exercise(TRICEPS)])
     const { fetchMock } = setup(workout(me([exercise(CURL), exercise(TRICEPS, { order: 2 })])), {
       [`DELETE /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`]: remaining,
     })
-    expect(screen.getAllByRole('button', { name: 'Убрать упражнение' })).toHaveLength(1)  // CURL is open, TRICEPS folded
-    check(1)
+    record()
+    openPlan()
+    expect(within(planSheet()).getAllByRole('button', { name: 'Убрать упражнение' })).toHaveLength(1)  // only CURL is unfolded
     await waitFor(() => expect(within(rows(CURL)[0]).getByLabelText('записан')).toBeTruthy())
 
     fireEvent.click(screen.getByRole('button', { name: 'Убрать упражнение' }))
-    const ask = screen.getByRole('dialog', { name: `Убрать «${CURL}» из тренировки?` })
+    let ask = screen.getByRole('dialog', { name: `Убрать «${CURL}» из тренировки?` })
     expect(within(ask).getByText('Записанные подходы (1) тоже удалятся')).toBeTruthy()
     fireEvent.click(within(ask).getByRole('button', { name: 'Отмена' }))
     expect(requests(fetchMock).filter(r => r.startsWith('DELETE'))).toEqual([])
 
     fireEvent.click(screen.getByRole('button', { name: 'Убрать упражнение' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Убрать' }))
+    ask = screen.getByRole('dialog', { name: `Убрать «${CURL}» из тренировки?` })
+    fireEvent.click(within(ask).getByRole('button', { name: 'Убрать' }))
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: new RegExp(`^${CURL}`) })).toBeNull())
+    await waitFor(() => expect(chipNames()).toEqual([TRICEPS]))
     expect(requests(fetchMock)).toContain(`DELETE /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`)
-    expect(screen.queryByText(/«Убрать упражнение из тренировки»|убрать упражнение из тренировки/)).toBeNull()
+    expect(heading()).toBe(TRICEPS)
   })
 
   it('removing an exercise without sets asks without the warning', () => {
     setup(workout(me()))
+    openPlan()
     fireEvent.click(screen.getByRole('button', { name: 'Убрать упражнение' }))
     const ask = screen.getByRole('dialog', { name: `Убрать «${CURL}» из тренировки?` })
     expect(within(ask).queryByText(/Записанные подходы/)).toBeNull()
   })
-})
 
-describe('Deleting the workout without finishing it', () => {
-  it('«Удалить тренировку» asks inside the app, deletes and goes back to the start', async () => {
-    const { fetchMock, onDeleted, onFinished } = setup(workout(me(), client()), { 'DELETE /api/live': null })
-    check(1)  // me
-    check(1)  // Ivan
-    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/sets')).toHaveLength(1))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку' }))
-    const ask = screen.getByRole('dialog', { name: 'Удалить тренировку целиком?' })
-    expect(within(ask).getByText('Записанные подходы (2) удалятся у всех участников')).toBeTruthy()
-
-    fireEvent.click(within(ask).getByRole('button', { name: 'Отмена' }))
-    expect(requests(fetchMock)).not.toContain('DELETE /api/live')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
-
-    await waitFor(() => expect(onDeleted).toHaveBeenCalled())
-    expect(requests(fetchMock)).toContain('DELETE /api/live')
-    expect(onFinished).not.toHaveBeenCalled()
-  })
-
-  it('without recorded sets the question has no warning line', () => {
-    setup(workout(me()))
-    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку' }))
-    expect(within(screen.getByRole('dialog', { name: 'Удалить тренировку целиком?' })).queryByText(/Записанные подходы/)).toBeNull()
+  it('two people: a switch at the top shows the other person\'s plan', () => {
+    setup(workout(me(), client()))
+    openPlan()
+    expect(within(planSheet()).getByRole('button', { name: 'Тренер' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'Иван' }))
+    expect(screen.getByRole('list', { name: 'План: Иван' })).toBeTruthy()
+    expect(board().getAttribute('aria-label')).toBe('Иван: ход')
   })
 })
 
-describe('Several exercises at once: a plan in one window', () => {
-  const TRICEPS = 'Разгибания на блоке'
-  const BENCH = 'Жим лёжа'
-  const ROW = 'Тяга в наклоне'
+describe('«Пометки»', () => {
+  it('effort and note of the exercise go in one PATCH; «Разминка» marks this set', async () => {
+    const url = `PATCH /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`
+    const marked = (fields: object) => ({ ...me(), exercises: [{ ...exercise(CURL), ...fields }] })
+    const { fetchMock } = setup(workout(me()), { [url]: ({ body }: MockRequest) => marked(body) })
 
-  async function openPicker(fetchMock: ReturnType<typeof mockApi>) {
-    await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
-    fireEvent.click(screen.getByRole('button', { name: 'упражнение' }))
-  }
+    fireEvent.click(screen.getByRole('button', { name: 'пометки' }))
+    const sheet = screen.getByRole('dialog', { name: 'Пометки' })
+    expect(within(sheet).getByText(`${CURL} · подход 1`)).toBeTruthy()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'отказ с первого' }))
+    fireEvent.change(within(sheet).getByLabelText('Заметка'), { target: { value: 'локти прижать' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Разминка' }))
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
 
-  it('a tap marks with a number, a second tap unmarks and the numbers move up', async () => {
+    await waitFor(() => expect(bodiesOf(fetchMock, url)).toEqual([{ effort: 'fail_first', note: 'локти прижать' }]))
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[0].warmup).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'пометки' }))
+    const again = screen.getByRole('dialog', { name: 'Пометки' })
+    expect(within(again).getByRole('button', { name: 'отказ с первого' }).getAttribute('aria-pressed')).toBe('true')
+    expect((within(again).getByLabelText('Заметка') as HTMLTextAreaElement).value).toBe('локти прижать')
+  })
+})
+
+describe('Adding exercises: «Добавить упражнения»', () => {
+  it('finds by synonym ignoring case and ё; «Новое упражнение» saves a name and a group, ticked', async () => {
+    const { fetchMock } = setup(workout(me()), {
+      'POST /api/live/sessions/41/exercises': growing(me()),
+      'POST /api/exercises/custom': ({ body }: MockRequest) => ({ name: body.name, group: body.group, synonyms: [], custom: true }),
+    })
+    await openPicker(fetchMock)
+
+    search('ФРАНЦУЗСКИЙ')
+    pick(TRICEPS)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
+    await waitFor(() => expect(heading()).toBe(TRICEPS))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: TRICEPS }])
+
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'упражнение' }))
+    search('Тяга Ёлкина')
+    expect(within(picker()).queryByRole('button', { name: /^Разгибания/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Новое упражнение: «Тяга Ёлкина»' }))
+    fireEvent.click(screen.getByRole('button', { name: 'руки' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить и отметить' }))
+
+    expect(await screen.findByLabelText('Поиск упражнения')).toBeTruthy()
+    expect(markOf('Тяга Ёлкина')).toBe('1')
+    expect(bodiesOf(fetchMock, 'POST /api/exercises/custom')).toEqual([{ name: 'Тяга Ёлкина', group: 'руки' }])
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
+    await waitFor(() => expect(heading()).toBe('Тяга Ёлкина'))
+  })
+
+  it('every row says «прошлый раз» of this person; a group filters the list', async () => {
+    const { fetchMock } = setup(workout(me()), {
+      '/api/live/last-all': [{ exercise: BENCH, date: '2026-09-30', weight_kg: 70, reps: 8 }],
+    })
+    await openPicker(fetchMock)
+    await waitFor(() => expect(within(pickRow(BENCH)).getByText('прошлый раз 70 × 8')).toBeTruthy())
+    expect(within(pickRow(ROW)).getByText('ещё не делал')).toBeTruthy()
+    expect(within(pickRow(CURL)).getByText('уже в тренировке')).toBeTruthy()
+
+    fireEvent.click(within(picker()).getByRole('button', { name: 'руки' }))
+    expect(within(picker()).queryByRole('button', { name: new RegExp(`^${BENCH}`) })).toBeNull()
+    expect(pickRow(TRICEPS)).toBeTruthy()
+  })
+
+  it('a tap ticks with a number, a second tap unticks and the numbers move up', async () => {
     const { fetchMock } = setup(workout(me()))
     await openPicker(fetchMock)
 
@@ -652,21 +591,20 @@ describe('Several exercises at once: a plan in one window', () => {
 
     pick(BENCH)
     expect([SQUAT, BENCH, TRICEPS].map(markOf)).toEqual(['1', null, '2'])
-    expect(pickRow(BENCH).getAttribute('aria-pressed')).toBe('false')
     expect((pickRow(CURL) as HTMLButtonElement).disabled).toBe(true)  // «уже в тренировке»
     expect(requests(fetchMock).filter(r => r.startsWith('POST'))).toEqual([])  // nothing added by a tap
   })
 
-  it('marks survive a new search', async () => {
+  it('ticks survive a new search', async () => {
     const { fetchMock } = setup(workout(me()))
     await openPicker(fetchMock)
 
     search('жим')
     pick(BENCH)
     search('тяга')
-    expect(screen.queryByRole('button', { name: new RegExp(`^${BENCH}`) })).toBeNull()  // not in this search
+    expect(within(picker()).queryByRole('button', { name: new RegExp(`^${BENCH}`) })).toBeNull()
     pick(ROW)
-    expect(screen.getByRole('button', { name: 'Добавить 2' })).toBeTruthy()  // still counts the bench
+    expect(screen.getByRole('button', { name: 'Добавить 2' })).toBeTruthy()
 
     search('')
     expect([BENCH, ROW].map(markOf)).toEqual(['1', '2'])
@@ -685,30 +623,12 @@ describe('Several exercises at once: a plan in one window', () => {
 
     fireEvent.click(addButton()!)
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнения' })).toBeNull())
     expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises').map(b => b.exercise)).toEqual([ROW, BENCH, SQUAT])
-    expect([...document.querySelectorAll('.ex__name')].map(n => n.textContent)).toEqual([CURL, ROW, BENCH, SQUAT])
+    expect(chipNames()).toEqual([CURL, ROW, BENCH, SQUAT])
   })
 
-  it('«И <имя> тоже» adds every marked exercise to that participant too', async () => {
-    const { fetchMock } = setup(workout(me(), client()), {
-      'POST /api/live/sessions/41/exercises': growing(me()),
-      'POST /api/live/sessions/42/exercises': growing(client()),
-    })
-    await openPicker(fetchMock)
-    pick(BENCH)
-    pick(ROW)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'И Иван тоже' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))
-
-    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises')).toHaveLength(2))
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises').map(b => b.exercise)).toEqual([BENCH, ROW])
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises').map(b => b.exercise)).toEqual([BENCH, ROW])
-    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
-    expect([...document.querySelectorAll('.ex__name')].map(n => n.textContent)).toEqual([SQUAT, BENCH, ROW])
-  })
-
-  it('one marked: the current person moves to it, as before', async () => {
+  it('one ticked: the scoreboard moves to it', async () => {
     const { fetchMock } = setup(workout(me()), { 'POST /api/live/sessions/41/exercises': growing(me()) })
     await openPicker(fetchMock)
     pick(BENCH)
@@ -717,33 +637,35 @@ describe('Several exercises at once: a plan in one window', () => {
     await waitFor(() => expect(heading()).toBe(BENCH))
   })
 
-  it('several marked with an exercise in progress: the current person stays, the new ones wait folded', async () => {
+  it('several ticked with an exercise in progress: the scoreboard stays, the new ones wait folded', async () => {
     const { fetchMock } = setup(workout(me()), { 'POST /api/live/sessions/41/exercises': growing(me()) })
     await openPicker(fetchMock)
     pick(BENCH)
     pick(ROW)
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнения' })).toBeNull())
     expect(heading()).toBe(CURL)
     expect([CURL, BENCH, ROW].map(isOpen)).toEqual([true, false, false])
   })
 
-  it('several marked in an empty workout: the current person moves to the first', async () => {
+  it('several ticked in an empty workout: the scoreboard moves to the first', async () => {
     const empty = me([])
     const { fetchMock } = setup(workout(empty), { 'POST /api/live/sessions/41/exercises': growing(empty) })
     await waitFor(() => expect(requests(fetchMock)).toContain('GET /api/exercises'))
-    fireEvent.click(screen.getByRole('button', { name: 'Добавить упражнение' }))
+    expect(screen.getByText('Упражнений пока нет')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Упражнения' }))
     pick(BENCH)
     pick(ROW)
     pick(SQUAT)
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 3' }))
 
     await waitFor(() => expect(heading()).toBe(BENCH))
+    openPlan()
     expect([BENCH, ROW, SQUAT].map(isOpen)).toEqual([true, false, false])
   })
 
-  it('an error on the second of three: the first is added, the second and third stay marked, the window stays', async () => {
+  it('an error on the second of three: the first is added, the second and third stay ticked, the window stays', async () => {
     let calls = 0
     const grow = growing(me())
     const { fetchMock } = setup(workout(me()), {
@@ -758,48 +680,228 @@ describe('Several exercises at once: a plan in one window', () => {
     pick(SQUAT)
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 3' }))
 
-    const dialog = screen.getByRole('dialog', { name: 'Добавить упражнение' })
-    expect((await within(dialog).findByRole('alert')).textContent).toContain('503')
+    expect((await within(picker()).findByRole('alert')).textContent).toContain('503')
     expect([BENCH, ROW, SQUAT].map(markOf)).toEqual([null, '1', '2'])
     expect(within(pickRow(BENCH)).getByText('уже в тренировке')).toBeTruthy()  // the first went in
-    expect(screen.getByRole('button', { name: 'Добавить 2' })).toBeTruthy()
-
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))  // another try
 
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнения' })).toBeNull())
     expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises').map(b => b.exercise)).toEqual([BENCH, ROW, ROW, SQUAT])
-    expect([...document.querySelectorAll('.ex__name')].map(n => n.textContent)).toEqual([CURL, BENCH, ROW, SQUAT])
+    expect(chipNames()).toEqual([CURL, BENCH, ROW, SQUAT])
   })
 
   it('✕ closes the window without adding anything', async () => {
     const { fetchMock } = setup(workout(me()))
     await openPicker(fetchMock)
     pick(BENCH)
-    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Закрыть' }))
 
-    expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Добавить упражнения' })).toBeNull()
     expect(requests(fetchMock).filter(r => r.startsWith('POST'))).toEqual([])
   })
 })
 
-describe('Moving exercises by the handle', () => {
-  const BENCH = 'Жим лёжа'
+describe('Joint workout: «И <имя> тоже» and whose set it is', () => {
+  const BORIS: LiveSession = { session_id: 43, user: { id: 7, first_name: 'Борис' }, exercises: [exercise(BENCH)] }
+  /** Each person's session after the exercise is added: rows come from their own last time. */
+  const addedRoutes = {
+    'POST /api/live/sessions/41/exercises': ({ body }: MockRequest) =>
+      me([exercise(CURL), exercise(body.exercise, { order: 2, last: lastOf(25, 4, 12) })]),
+    'POST /api/live/sessions/42/exercises': ({ body }: MockRequest) =>
+      client([exercise(SQUAT, { last: lastOf(60, 3, 8) }), exercise(body.exercise, { order: 2, last: lastOf(30, 3, 10) })]),
+  }
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement
+
+  async function pickTriceps(fetchMock: ReturnType<typeof mockApi>, also: string[] = []) {
+    await openPicker(fetchMock)
+    search('трицепс')
+    pick(TRICEPS)
+    for (const name of also) fireEvent.click(box(name))
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
+  }
+
+  it('the window says whose workout it is; the exercise goes to the current person only by default', async () => {
+    const { fetchMock } = setup(workout(me(), client()), addedRoutes)
+
+    await openPicker(fetchMock)
+    expect(within(picker()).getByText('Тренер')).toBeTruthy()
+    search('трицепс')
+    pick(TRICEPS)
+    expect(box('И Иван тоже').checked).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Добавить 1' }))
+
+    await waitFor(() => expect(heading()).toBe(TRICEPS))
+    expect(shown()).toBe('25 × 12')
+    expect(requests(fetchMock)).not.toContain('POST /api/live/sessions/42/exercises')
+    closeSheet()
+    fireEvent.click(screen.getByRole('button', { name: 'Иван: ждёт' }))
+    expect(heading()).toBe(SQUAT)  // Ivan goes on with his own exercise
+  })
+
+  it('«И Иван тоже» adds it to Ivan as well, with rows from his own last time', async () => {
+    const { fetchMock } = setup(workout(me(), client()), addedRoutes)
+
+    await pickTriceps(fetchMock, ['И Иван тоже'])
+
+    await waitFor(() => expect(heading()).toBe(TRICEPS))
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/exercises')).toEqual([{ exercise: TRICEPS }])
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/exercises')).toEqual([{ exercise: TRICEPS }])
+
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'Иван' }))
+    expect(heading()).toBe(SQUAT)  // his squat is not finished: he is not pulled out of it
+    fireEvent.click(toggle(TRICEPS))  // added to his list, folded
+    expect(rowTexts(TRICEPS)).toEqual(Array(3).fill('30×10'))
+  })
+
+  it('a participant whose exercise is done moves to the added one', async () => {
+    const doneSquat = exercise(SQUAT, {
+      last: lastOf(60, 1, 8),
+      sets: [{ id: 5, set_no: 1, weight_kg: 60, per_side: false, reps: 8, side: null, warmup: false, rpe: null, client_uid: 'done' }],
+    })
+    const { fetchMock } = setup(workout(me(), client([doneSquat])), addedRoutes)
+
+    await pickTriceps(fetchMock, ['И Иван тоже'])
+
+    await waitFor(() => expect(heading()).toBe(TRICEPS))
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'Иван' }))
+    expect(heading()).toBe(TRICEPS)
+    expect(shown()).toBe('30 × 10')
+  })
+
+  it('the boxes are off every time the window opens', async () => {
+    const { fetchMock } = setup(workout(me(), client()))
+    await openPicker(fetchMock)
+    pick(TRICEPS)
+    fireEvent.click(box('И Иван тоже'))
+    expect(box('И Иван тоже').checked).toBe(true)
+
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'упражнение' }))
+    pick(TRICEPS)
+
+    expect(box('И Иван тоже').checked).toBe(false)
+  })
+
+  it('one box per other participant; none when one person trains', async () => {
+    const { fetchMock } = setup(workout(me(), client(), BORIS))
+    await openPicker(fetchMock)
+    pick(TRICEPS)
+    expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И Иван тоже', 'И Борис тоже'])
+
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Закрыть' }))
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'Иван' }))
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'упражнение' }))
+    pick(TRICEPS)
+    expect(screen.getAllByRole('checkbox').map(b => b.closest('label')!.textContent)).toEqual(['И я тоже', 'И Борис тоже'])
+
+    cleanup()
+    const alone = setup(workout(me()))
+    await openPicker(alone.fetchMock)
+    pick(TRICEPS)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('colours: you amber, the other one blue; one person — no names on the scoreboard', () => {
+    setup(workout(me(), client()))
+    const root = () => document.querySelector('.lw') as HTMLElement
+    expect(root().style.getPropertyValue('--pc')).toBe('#FFB23F')
+    expect(board().style.borderColor).toBe('rgb(255, 178, 63)')
+    expect(screen.getByRole('button', { name: 'Иван: ждёт' }).style.borderColor).toBe('transparent')
+
+    record()  // alternation moves to Ivan
+    expect(root().style.getPropertyValue('--pc')).toBe('#4FD1FF')
+    expect(board().style.borderColor).toBe('rgb(79, 209, 255)')
+
+    cleanup()
+    setup(workout(me()))
+    expect(root().classList.contains('lw--two')).toBe(false)
+    expect(board().querySelector('.t-l')).toBeNull()
+  })
+
+  it('the trainer logging only a client: the client is blue, with the name', () => {
+    setup(workout(client()))
+    expect(board().style.borderColor).toBe('rgb(79, 209, 255)')
+    expect(within(board()).getByText('Иван')).toBeTruthy()
+  })
+})
+
+describe('Finishing and deleting', () => {
+  it('«Завершить» shows sets and exercises per person, then finishes the workout', async () => {
+    const { fetchMock, onFinished } = setup(workout(me(), client()), { 'POST /api/live/finish': { finished: [41], deleted: [42] } })
+    fireEvent.click(screen.getByRole('button', { name: 'по очереди' }))  // stay with me
+    record()
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    const summary = screen.getByRole('dialog', { name: 'Завершить тренировку?' })
+    expect(within(summary).getByText('12 × 10 ×2')).toBeTruthy()
+    expect(within(summary).getAllByText('Иван').length).toBeGreaterThan(0)
+    expect(within(summary).getByText('не начато')).toBeTruthy()
+    expect(within(summary).getByText('Нет ни одного подхода — эта тренировка не сохранится')).toBeTruthy()
+    expect(within(summary).getByText('2', { selector: '.sr-only' })).toBeTruthy()  // 2 sets of mine
+
+    fireEvent.click(within(summary).getByRole('button', { name: 'Завершить и сохранить' }))
+    await waitFor(() => expect(onFinished).toHaveBeenCalled())
+    expect(requests(fetchMock)).toContain('POST /api/live/finish')
+  })
+
+  it('«Вернуться к тренировке» closes the sheet', () => {
+    setup(workout(me()))
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуться к тренировке' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('«Удалить тренировку целиком» asks inside the app, deletes and goes back to the start', async () => {
+    const { fetchMock, onDeleted, onFinished } = setup(workout(me(), client()), { 'DELETE /api/live': null })
+    record()  // me
+    record()  // Ivan
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/42/sets')).toHaveLength(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку целиком' }))
+    let ask = screen.getByRole('dialog', { name: 'Удалить тренировку целиком?' })
+    expect(within(ask).getByText('Записанные подходы (2) удалятся у всех участников')).toBeTruthy()
+
+    fireEvent.click(within(ask).getByRole('button', { name: 'Отмена' }))
+    expect(requests(fetchMock)).not.toContain('DELETE /api/live')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку целиком' }))
+    ask = screen.getByRole('dialog', { name: 'Удалить тренировку целиком?' })
+    fireEvent.click(within(ask).getByRole('button', { name: 'Удалить' }))
+
+    await waitFor(() => expect(onDeleted).toHaveBeenCalled())
+    expect(requests(fetchMock)).toContain('DELETE /api/live')
+    expect(onFinished).not.toHaveBeenCalled()
+  })
+
+  it('without recorded sets the question has no warning line', () => {
+    setup(workout(me()))
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить тренировку целиком' }))
+    expect(within(screen.getByRole('dialog', { name: 'Удалить тренировку целиком?' })).queryByText(/Записанные подходы/)).toBeNull()
+  })
+})
+
+describe('Moving exercises by the handle in «План»', () => {
   afterEach(() => vi.restoreAllMocks())
   const three = () => me([exercise(CURL, { order: 1 }), exercise(SQUAT, { order: 2 }), exercise(BENCH, { order: 3 })])
 
-  /** jsdom lays nothing out: every exercise is 60 px tall with 8 px between them, from y = 100. */
+  /** jsdom lays nothing out: every exercise of the plan is 60 px tall with 8 px between them, from y = 100. */
   function layOut() {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const i = this.classList.contains('ex') ? [...this.parentElement!.children].indexOf(this) : -1
+      const i = this.classList.contains('pl-ex') ? [...this.parentElement!.children].indexOf(this) : -1
       const top = i >= 0 ? 100 + i * 68 : 0
       const height = i >= 0 ? 60 : 0
       return { top, bottom: top + height, height, left: 0, right: 360, width: 360, x: 0, y: top, toJSON: () => ({}) } as DOMRect
     })
   }
 
-  const names = () => [...document.querySelectorAll('.ex__name')].map(n => n.textContent)
-  const section = (name: string) => header(name).closest('section')!
-  const handle = (name: string) => within(section(name)).getByRole('button', { name: 'Переместить упражнение' })
+  const names = () => [...planSheet().querySelectorAll('.pl-ex__name')].map(n => n.textContent)
+  const item = (name: string) => toggle(name).closest('li') as HTMLElement
+  const handle = (name: string) => within(item(name)).getByRole('button', { name: 'Переместить упражнение' })
   /** The answer to PUT …/exercises: the session in the order sent. */
   const reordered = (base: LiveSession) => ({ body }: MockRequest): LiveSession => ({
     ...base, exercises: (body as string[]).map((n, i) => ({ ...base.exercises.find(e => e.exercise === n)!, order: i + 1 })),
@@ -812,75 +914,55 @@ describe('Moving exercises by the handle', () => {
   }
   const drop = (name: string) => fireEvent.pointerUp(handle(name), { pointerId: 7 })
 
-  it('every exercise has a handle on the right of its header, folded or not', () => {
+  it('every exercise of the plan has a handle on the right, folded or not', () => {
     setup(workout(three()))
+    openPlan()
     for (const name of [CURL, SQUAT, BENCH]) {
-      const buttons = within(section(name).querySelector('.ex__head') as HTMLElement).getAllByRole('button')
+      const buttons = within(item(name).querySelector('.pl-ex__head') as HTMLElement).getAllByRole('button')
       expect(buttons[buttons.length - 1].getAttribute('aria-label')).toBe('Переместить упражнение')
-      expect(handle(name).tagName).toBe('BUTTON')
       expect(handle(name).querySelector('svg')).toBeTruthy()
     }
-    expect(isOpen(CURL)).toBe(true)  // the bin stays on the unfolded one, left of the handle
-    expect(within(section(CURL)).getByRole('button', { name: 'Убрать упражнение' })).toBeTruthy()
   })
 
   it('dragging moves the exercise; one PUT with the whole order when let go; nothing else is reset', async () => {
     const { fetchMock } = setup(workout(three()), { 'PUT /api/live/sessions/41/exercises': reordered(three()) })
+    record()
+    fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))  // typed, not recorded
+    openPlan()
     layOut()
-    check(1)
-    await waitFor(() => expect(activeIndex()).toBe(1))
-    fireEvent.click(screen.getByRole('button', { name: 'Вес +2,5' }))  // typed in the dock, not recorded
-    expect(rowTexts(CURL)).toEqual(['12 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10'])
 
     dragBy(CURL, 150)  // past the middles of the two below
-    expect(section(CURL).classList.contains('ex--dragging')).toBe(true)  // travels as its header only
-    expect(section(CURL).style.transform).toBe('translateY(150px)')
-    expect(section(SQUAT).style.transform).toBe('translateY(-68px)')  // the others step aside
+    expect(item(CURL).classList.contains('is-dragging')).toBe(true)
+    expect(item(CURL).style.transform).toBe('translateY(150px)')
+    expect(item(SQUAT).style.transform).toBe('translateY(-68px)')  // the others step aside
     expect(requests(fetchMock)).not.toContain('PUT /api/live/sessions/41/exercises')  // not while dragging
     drop(CURL)
 
     expect(names()).toEqual([SQUAT, BENCH, CURL])  // on the screen at once
-    expect(section(CURL).style.transform).toBe('')
     await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toEqual([[SQUAT, BENCH, CURL]]))
-    expect(heading()).toBe(CURL)  // still the current exercise
-    expect(activeIndex()).toBe(1)  // and the same active row
-    expect(rowTexts(CURL)).toEqual(['12 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10', '14,5 × 10'])
-    expect((screen.getByLabelText('Вес, кг') as HTMLInputElement).value).toBe('14,5')
-    expect([isOpen(CURL), isOpen(SQUAT), isOpen(BENCH)]).toEqual([true, false, false])
-  })
-
-  it('an exercise with recorded sets moves up as well', async () => {
-    const withSets = me([
-      exercise(SQUAT, { order: 1 }), exercise(CURL, { order: 2 }), exercise(BENCH, { order: 3 }),
-    ])
-    const { fetchMock } = setup(workout(withSets), { 'PUT /api/live/sessions/41/exercises': reordered(withSets) })
-    layOut()
-    check(1)  // a set of Присед
-    await waitFor(() => expect(within(rows(SQUAT)[0]).getByLabelText('записан')).toBeTruthy())
-
-    dragBy(SQUAT, 80)
-    drop(SQUAT)
-
-    expect(names()).toEqual([CURL, SQUAT, BENCH])
-    await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toEqual([[CURL, SQUAT, BENCH]]))
-    expect(within(rows(SQUAT)[0]).getByLabelText('записан')).toBeTruthy()
+    closeSheet()
+    expect(chipNames()).toEqual([SQUAT, BENCH, CURL])
+    expect(heading()).toBe(CURL)  // still the exercise on the scoreboard
+    expect(shown()).toBe('14.5 × 10')  // what was typed stays
+    expect(recordButton().textContent).toBe('Записать подход 2')
   })
 
   it('an error puts the order back and says so', async () => {
     setup(workout(three()), { 'PUT /api/live/sessions/41/exercises': () => new Response('db locked', { status: 500 }) })
+    openPlan()
     layOut()
 
     dragBy(BENCH, -140)
     drop(BENCH)
     expect(names()).toEqual([BENCH, CURL, SQUAT])
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(/^Порядок не сохранился, вернул как было/)
+    await waitFor(() => expect(screen.getByText(/^Порядок не сохранился, вернул как было/)).toBeTruthy())
     expect(names()).toEqual([CURL, SQUAT, BENCH])
-    expect(heading()).toBe(CURL)
   })
 
   it('a drag that ends where it started, or is cancelled, sends nothing', () => {
     const { fetchMock } = setup(workout(three()))
+    openPlan()
     layOut()
 
     dragBy(SQUAT, 20)
@@ -894,6 +976,7 @@ describe('Moving exercises by the handle', () => {
 
   it('↑ and ↓ on the focused handle move the exercise by one place', async () => {
     const { fetchMock } = setup(workout(three()), { 'PUT /api/live/sessions/41/exercises': reordered(three()) })
+    openPlan()
 
     handle(SQUAT).focus()
     fireEvent.keyDown(handle(SQUAT), { key: 'ArrowUp' })
@@ -901,34 +984,28 @@ describe('Moving exercises by the handle', () => {
     expect(document.activeElement).toBe(handle(SQUAT))
     await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toHaveLength(1))
 
-    fireEvent.keyDown(handle(SQUAT), { key: 'ArrowUp' })  // already first
     fireEvent.keyDown(handle(CURL), { key: 'ArrowDown' })
-    fireEvent.keyDown(handle(CURL), { key: 'ArrowDown' })  // already last
     expect(names()).toEqual([SQUAT, BENCH, CURL])
     await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/41/exercises')).toEqual([
       [SQUAT, CURL, BENCH], [SQUAT, BENCH, CURL],
     ]))
-    expect(screen.getByText(`${CURL}: 3 из 3`)).toBeTruthy()  // said to a screen reader
   })
 
-  it('a tap on the header still folds and unfolds; the handle does neither', () => {
+  it('a tap on the handle neither folds nor unfolds', () => {
     setup(workout(three()))
-
-    fireEvent.click(handle(CURL))
-    expect(isOpen(CURL)).toBe(true)
-    fireEvent.click(header(CURL))
-    expect(isOpen(CURL)).toBe(false)
+    openPlan()
     fireEvent.click(handle(SQUAT))
     expect(isOpen(SQUAT)).toBe(false)
-    fireEvent.click(header(SQUAT))
-    expect(isOpen(SQUAT)).toBe(true)
+    fireEvent.click(handle(CURL))
+    expect(isOpen(CURL)).toBe(true)
   })
 
-  it('in a joint workout only the open tab is reordered', async () => {
+  it('in a joint workout only the plan on view is reordered', async () => {
     const ivan = client([exercise(SQUAT, { order: 1 }), exercise(BENCH, { order: 2 })])
     const { fetchMock } = setup(workout(three(), ivan), { 'PUT /api/live/sessions/42/exercises': reordered(ivan) })
+    openPlan()
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'Иван' }))
     layOut()
-    fireEvent.click(screen.getByRole('button', { name: 'Иван' }))
 
     dragBy(BENCH, -80)
     drop(BENCH)
@@ -936,7 +1013,7 @@ describe('Moving exercises by the handle', () => {
     expect(names()).toEqual([BENCH, SQUAT])
     await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/live/sessions/42/exercises')).toEqual([[BENCH, SQUAT]]))
     expect(requests(fetchMock).filter(r => r.startsWith('PUT'))).toEqual(['PUT /api/live/sessions/42/exercises'])
-    fireEvent.click(screen.getByRole('button', { name: 'Я' }))
+    fireEvent.click(within(planSheet()).getByRole('button', { name: 'Тренер' }))
     expect(names()).toEqual([CURL, SQUAT, BENCH])
   })
 })

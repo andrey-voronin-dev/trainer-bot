@@ -1,14 +1,15 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import type { LiveWorkout, Plan, WorkoutSession } from '../../api/types'
-import { mskShortDate } from '../../lib/time'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AdminBookingSlot, LiveWorkout, Plan, WorkoutSession } from '../../api/types'
 import { bodiesOf, mockApi, requests, type MockRequest } from '../../test/mockApi'
 import LiveStart from './LiveStart'
 
 const ME = { id: 900, first_name: 'Тренер' }
 const IVAN = 5
+const PETR = 6
+const OLGA = 7
 const CURL = 'Подъём гантелей на бицепс'
-const DATE = mskShortDate('2026-09-25T15:00:00')  // of the past workouts below
+const NOW = '2026-10-04T12:00:00Z'  // 15:00 in Moscow
 
 const finished = (id: number, user_id: number, notes: string | null, names: string[]): WorkoutSession => ({
   id, user_id, started_at: '2026-09-25T15:00:00', finished_at: '2026-09-25T16:00:00', notes, kind: 'strength',
@@ -22,7 +23,7 @@ const plan = (id: number, user_id: number, name: string, exercises: string[], la
 
 const CHEST = plan(3, ME.id, 'Грудь', ['Жим лёжа', 'Разводка гантелей'])
 const LEGS = plan(4, ME.id, 'Ноги', ['Присед', 'Выпады'], '2026-09-30')
-const BACK = plan(9, IVAN, 'Спина', ['Тяга в наклоне'], '2026-09-30')
+const BACK = plan(9, IVAN, 'Спина', ['Тяга в наклоне'], '2026-10-01')
 
 const DICTIONARY = {
   format: 'trena-exercises', version: 1, groups: ['ноги', 'спина', 'грудь', 'руки', 'пресс'],
@@ -37,12 +38,24 @@ const DICTIONARY = {
   ],
 }
 
-const STARTED: LiveWorkout = { joint_id: null, started_at: '2026-10-04T15:32:00Z', sessions: [] }
+const USERS = [
+  { id: ME.id, first_name: 'Тренер', username: null, last_done: '2026-10-03' },
+  { id: IVAN, first_name: 'Иван', username: 'ivan', last_done: '2026-10-01' },
+  { id: PETR, first_name: 'Пётр', username: null, last_done: '2026-09-28' },
+  { id: OLGA, first_name: 'Ольга', username: null, last_done: null },
+]
+
+const booking = (booking_id: number, user_id: number, first_name: string, slot_time: string): AdminBookingSlot => ({
+  booking_id, slot_time, user_id, first_name, username: null,
+})
+// Petr's hour is over, Ivan's is ahead: Ivan is the client of the trainer by default
+const TODAY = [booking(1, PETR, 'Пётр', '2026-10-04T08:00:00'), booking(2, IVAN, 'Иван', '2026-10-04T15:00:00')]
+
+const STARTED: LiveWorkout = { joint_id: null, started_at: '2026-10-04T12:32:00Z', sessions: [] }
 
 /** The server's answer to a note workout: one finished session per participant. */
 const saveNote = ({ body }: MockRequest) => (body.participants as number[]).map((user_id, i) => ({
-  id: 70 + i, user_id, started_at: '2026-10-04T15:00:00', finished_at: '2026-10-04T15:00:00',
-  notes: body.notes, kind: body.kind, exercises: [], sets: [],
+  id: 70 + i, user_id, started_at: NOW, finished_at: NOW, notes: body.notes, kind: body.kind, exercises: [], sets: [],
 }))
 
 /** Plans on the "server": a list per person in the order of the queue; a new plan has never
@@ -75,12 +88,15 @@ function plansServer(initial: Record<number, Plan[]>) {
   return routes
 }
 
-function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}) {
+function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings: AdminBookingSlot[] = []) {
   const fetchMock = mockApi({
-    '/api/admin/users': [{ id: 900, first_name: 'Тренер', username: null }, { id: IVAN, first_name: 'Иван', username: 'ivan' }],
-    '/api/sessions': { sessions: [finished(7, 900, null, [CURL, 'Скручивания'])], has_more: false },
-    '/api/admin/clients/5/sessions': { sessions: [finished(8, IVAN, null, ['Присед', 'Жим ногами', 'Выпады'])], has_more: false },
+    '/api/admin/users': USERS,
+    '/api/admin/bookings': bookings,
+    '/api/sessions': { sessions: [finished(17, ME.id, null, [CURL, 'Скручивания'])], has_more: false },
+    [`/api/admin/clients/${IVAN}/sessions`]: { sessions: [finished(18, IVAN, null, ['Присед', 'Жим ногами', 'Выпады'])], has_more: false },
+    [`/api/admin/clients/${PETR}/sessions`]: { sessions: [], has_more: false },
     '/api/exercises': DICTIONARY,
+    '/api/live/last-all': [{ exercise: 'Присед', date: '2026-09-30', weight_kg: 100, reps: 5 }],
     ...plansServer(plans),
     'POST /api/live': STARTED,
     'POST /api/sessions/note': saveNote,
@@ -91,166 +107,277 @@ function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}) {
   return { fetchMock, onStarted, onNoteSaved }
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(NOW))
+})
+afterEach(() => { vi.useRealTimers() })
+
 const kind = (name: string) => screen.getByRole('radio', { name })
-const block = (who: string) => screen.findByRole('region', { name: `С чего начать: ${who}` })
-/** The options of a block that can be chosen, in order: their text and whether chosen. */
-const options = (region: HTMLElement) =>
-  within(region).getAllByRole('button', { pressed: undefined })
-    .filter(b => b.hasAttribute('aria-pressed'))
-    .map(b => `${b.getAttribute('aria-pressed') === 'true' ? '(•) ' : '( ) '}${b.textContent}`)
-const chosenIn = (region: HTMLElement) => options(region).filter(o => o.startsWith('(•)')).map(o => o.slice(4))
-
-async function toSource(isTrainer: boolean, withIvan = false) {
-  if (withIvan) fireEvent.click(await screen.findByRole('button', { name: 'Иван' }))
-  if (isTrainer) fireEvent.click(screen.getByRole('button', { name: 'Дальше' }))
-  fireEvent.click(screen.getByRole('button', { name: 'Дальше' }))  // «Силовая»
-}
-
+const block = (who: string) => screen.findByRole('group', { name: `С чего начать: ${who}` })
+const card = (region: HTMLElement) => region.querySelector('.st-card') as HTMLElement
+/** What the card says is chosen, and the caption above it. */
+const chosen = (region: HTMLElement) => card(region).getAttribute('aria-label')!.replace(/^Выбрано: /, '')
+const label = (region: HTMLElement) => region.querySelector(':scope > .t-l')!.textContent
+/** The number on the card: days since the source was done; «ещё не делал» when never. */
+const days = (region: HTMLElement) => card(region).querySelector('.st-num .sr-only')!.textContent
+/** The words under the number: «дня назад», «ещё не делал». */
+const caption = (region: HTMLElement) => card(region).querySelector('.st-foot > .t-s, .st-side > .t-s')?.textContent
+const showAll = (region: HTMLElement) => fireEvent.click(within(region).getByRole('button', { name: 'Показать все' }))
+/** The plans in the open list, in the order of the queue. */
+const listed = (region: HTMLElement) =>
+  [...region.querySelectorAll('.st-list .st-opt .t-bs')].map(e => e.textContent)
 const startButton = () => screen.getByRole('button', { name: 'Начать' }) as HTMLButtonElement
+const clientSlot = () => screen.getByRole('button', { name: /^Клиент: |^Добавить клиента$/ })
+const sheet = () => screen.getByRole('dialog', { name: 'С кем тренируешься' })
+/** The rows of the client sheet under a heading: the name and what is to the right of it. */
+const sheetRows = (heading: string) =>
+  [...within(sheet()).getByText(heading).nextElementSibling!.querySelectorAll('.t-row')].map(row => row.textContent)
 
-describe('«С чего начать»: the next plan of each participant is chosen already', () => {
-  it('each person has their own block with their own next plan; «Начать» sends a source per person', async () => {
-    const { fetchMock, onStarted } = setup(true, { [ME.id]: [CHEST, LEGS], [IVAN]: [BACK] })
-    await toSource(true, true)
+describe('«Кто тренируется»: the trainer and the client booked nearest today', () => {
+  it('the client booked next is chosen already; «Начать» sends both with their next plans', async () => {
+    const { fetchMock, onStarted } = setup(true, { [ME.id]: [CHEST, LEGS], [IVAN]: [BACK] }, TODAY)
 
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Иван — выбрать другого'))
+    expect(screen.getByRole('button', { name: 'Я' }).getAttribute('aria-pressed')).toBe('true')
     const mine = await block('Я')
     const ivan = await block('Иван')
     await waitFor(() => expect(startButton().disabled).toBe(false))
-    expect(chosenIn(mine)).toEqual(['Следующий по очередиГрудь2 упр. · ещё не делал'])
-    expect(chosenIn(ivan)).toEqual(['Следующий по очередиСпина1 упр. · последний раз 30.09'])
-    // names in the colours of the workout tabs, only when several people train
-    expect(within(mine).getByRole('heading', { name: 'Я' }).style.getPropertyValue('--person')).toBe('#FFB23F')
-    expect(within(ivan).getByRole('heading', { name: 'Иван' }).style.getPropertyValue('--person')).toBe('#4FD1FF')
-    expect(within(mine).queryByText('Ноги')).toBeNull()  // the rest only after «Показать все»
-    expect(within(mine).queryByText('Прошедшие')).toBeNull()
+    // two people: short cards, each says whose it is
+    expect(card(mine).classList.contains('st-card--short')).toBe(true)
+    expect(label(mine)).toBe('Я · следующий по очереди')
+    expect(chosen(mine)).toBe('Грудь')
+    expect(label(ivan)).toBe('Иван · следующий по очереди')
+    expect(chosen(ivan)).toBe('Спина')
+    expect(days(ivan)).toBe('3')
+    expect(caption(ivan)).toBe('дня назад')
 
     fireEvent.click(startButton())
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(STARTED))
     expect(bodiesOf(fetchMock, 'POST /api/live')).toEqual([{
-      participants: [900, IVAN], sources: [{ user_id: 900, plan_id: 3 }, { user_id: IVAN, plan_id: 9 }],
+      participants: [ME.id, IVAN], sources: [{ user_id: ME.id, plan_id: 3 }, { user_id: IVAN, plan_id: 9 }],
     }])
   })
 
-  it('one person: no name above the block; a tap only chooses, «Начать» starts', async () => {
-    const { fetchMock, onStarted } = setup(false, { [ME.id]: [CHEST] })
-    await toSource(false)
-    const mine = await block('Я')
-    expect(within(mine).queryByRole('heading')).toBeNull()
-    await waitFor(() => expect(startButton().disabled).toBe(false))
+  it('the sheet: a search, those booked today with their time, everyone else by their last workout', async () => {
+    setup(true, {}, TODAY)
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Иван — выбрать другого'))
+    fireEvent.click(clientSlot())
 
-    fireEvent.click(within(mine).getByRole('button', { name: /Грудь/ }))
-    expect(onStarted).not.toHaveBeenCalled()
-    expect(requests(fetchMock)).not.toContain('POST /api/live')
+    expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван18:00'])
+    expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
+    expect(within(sheet()).getByRole('button', { name: /^Иван/ }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.change(within(sheet()).getByLabelText('Поиск клиента'), { target: { value: 'оль' } })
+    expect(within(sheet()).queryByText('Сегодня записаны')).toBeNull()
+    expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
+
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Ольга/ }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Ольга — выбрать другого')
+    expect(await block('Ольга')).toBeTruthy()
   })
 
-  it('«Показать все»: the other plans in queue order, past workouts, «С нуля»; another one can be chosen', async () => {
-    const { fetchMock } = setup(false, { [ME.id]: [CHEST, LEGS] })
-    await toSource(false)
+  it('everyone not booked, the ones who trained lately first', async () => {
+    setup(true)
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Добавить клиента'))
+    expect(screen.queryByRole('group', { name: /Иван/ })).toBeNull()
+    fireEvent.click(clientSlot())
+
+    expect(within(sheet()).queryByText('Сегодня записаны')).toBeNull()
+    expect(sheetRows('Все клиенты')).toEqual(['Иван01.10был', 'Пётр28.09был', 'Ольгаещё не тренировался'])
+    expect(within(sheet()).queryByRole('button', { name: 'Без клиента' })).toBeNull()
+  })
+
+  it('«Без клиента» — only me; «Я» off — only the client, in blue with the name; somebody always trains', async () => {
+    const { fetchMock } = setup(true, { [IVAN]: [BACK] }, TODAY)
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Иван — выбрать другого'))
+    const me = screen.getByRole('button', { name: 'Я' })
+
+    fireEvent.click(me)
+    expect(me.getAttribute('aria-pressed')).toBe('false')
+    expect(screen.queryByRole('group', { name: 'С чего начать: Я' })).toBeNull()
+    const ivan = await block('Иван')
+    expect(card(ivan).classList.contains('st-card--tall')).toBe(true)
+    expect(label(ivan)).toBe('Иван · следующий по очереди')
+    expect(card(ivan).style.borderColor).toBe('rgb(79, 209, 255)')
+
+    // without a client «Я» comes back on by itself
+    fireEvent.click(clientSlot())
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Без клиента' }))
+    expect(me.getAttribute('aria-pressed')).toBe('true')
+    expect(clientSlot().getAttribute('aria-label')).toBe('Добавить клиента')
+    fireEvent.click(me)
+    expect(me.getAttribute('aria-pressed')).toBe('true')
+
     const mine = await block('Я')
-    const more = await within(mine).findByRole('button', { name: 'Показать все' })
-    expect(more.getAttribute('aria-expanded')).toBe('false')
-
-    fireEvent.click(more)
-
-    expect(options(mine)).toEqual([
-      '(•) Следующий по очередиГрудь2 упр. · ещё не делал',
-      '( ) Ноги2 упр. · последний раз 30.09',
-      `( ) ${DATE} · 2 упр.${CURL}, Скручивания`,
-      '( ) С нуля',
-    ])
-    expect(within(mine).getByText('Прошедшие')).toBeTruthy()
-
-    fireEvent.click(within(mine).getByRole('button', { name: new RegExp(`^${DATE}`) }))
-    expect(chosenIn(mine)).toEqual([`${DATE} · 2 упр.${CURL}, Скручивания`])
-
-    // folded again, the choice stays in view
-    fireEvent.click(within(mine).getByRole('button', { name: 'Свернуть' }))
-    expect(options(mine)).toEqual([
-      '( ) Следующий по очередиГрудь2 упр. · ещё не делал',
-      `(•) ${DATE} · 2 упр.${CURL}, Скручивания`,
-    ])
-
+    expect(card(mine).style.borderColor).toBe('rgb(255, 178, 63)')
+    expect(label(mine)).toBe('планов пока нет')
+    await waitFor(() => expect(startButton().disabled).toBe(false))
     fireEvent.click(startButton())
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live')).toEqual([
-      { participants: [900], sources: [{ user_id: 900, session_id: 7 }] },
+      { participants: [ME.id], sources: [{ user_id: ME.id }] },
     ]))
   })
 
-  it('no plans: no top card, «С нуля» chosen, past workouts in view at once', async () => {
-    const { fetchMock, onStarted } = setup(false, {})
+  it('a client has no «Кто тренируется» and asks nothing about other people', async () => {
+    const { fetchMock } = setup(false, { [ME.id]: [CHEST] })
+    expect(await block('Я')).toBeTruthy()
     expect(screen.queryByText('Кто тренируется')).toBeNull()
-    await toSource(false)
-    const mine = await block('Я')
-
-    await waitFor(() => expect(chosenIn(mine)).toEqual(['С нуля']))
-    expect(within(mine).queryByText('Следующий по очереди')).toBeNull()
-    expect(within(mine).queryByRole('button', { name: 'Показать все' })).toBeNull()
-    expect(within(mine).getByText('Прошедшие')).toBeTruthy()
-    expect(within(mine).getByRole('button', { name: new RegExp(`^${DATE}`) })).toBeTruthy()
-
-    fireEvent.click(startButton())
-    await waitFor(() => expect(onStarted).toHaveBeenCalled())
-    expect(bodiesOf(fetchMock, 'POST /api/live')).toEqual([{ participants: [900], sources: [{ user_id: 900 }] }])
-    expect(requests(fetchMock)).not.toContain('GET /api/admin/users')
+    expect(requests(fetchMock).filter(r => r.includes('/api/admin/'))).toEqual([])
   })
 })
 
-describe('Plans are made and changed in «С чего начать»', () => {
-  it('«Новый план»: a name and exercises from the window of ticks; saved for later, nothing starts', async () => {
-    const { fetchMock, onStarted } = setup(true, { [ME.id]: [LEGS], [IVAN]: [] })
-    await toSource(true, true)
+describe('«С чего начать»: the next plan is chosen already', () => {
+  it('one person: a tall card with the exercises and days since; a tap in the list only chooses', async () => {
+    const { fetchMock, onStarted } = setup(false, { [ME.id]: [CHEST, LEGS] })
     const mine = await block('Я')
-    fireEvent.click(await within(mine).findByRole('button', { name: 'Показать все' }))
+    await waitFor(() => expect(chosen(mine)).toBe('Грудь'))
+    expect(card(mine).classList.contains('st-card--tall')).toBe(true)
+    expect(label(mine)).toBe('следующий по очереди')
+    expect(within(card(mine)).getByText('Жим лёжа · Разводка гантелей')).toBeTruthy()
+    expect(days(mine)).toBe('ещё не делал')
+    expect(caption(mine)).toBe('ещё не делал')
+    expect(mine.querySelector('.st-list')).toBeNull()  // the rest only after «Показать все»
+
+    showAll(mine)
+    expect(listed(mine)).toEqual(['Ноги', 'С нуля — выберу упражнения сам'])
+    fireEvent.click(within(mine).getByRole('button', { name: /^Ноги/ }))
+
+    expect(chosen(mine)).toBe('Ноги')
+    expect(label(mine)).toBe('план')
+    expect(days(mine)).toBe('4')
+    expect(caption(mine)).toBe('дня назад')
+    expect(mine.querySelector('.st-list')).toBeNull()  // folded again
+    expect(onStarted).not.toHaveBeenCalled()
+    expect(requests(fetchMock)).not.toContain('POST /api/live')
+
+    fireEvent.click(startButton())
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live')).toEqual([
+      { participants: [ME.id], sources: [{ user_id: ME.id, plan_id: 4 }] },
+    ]))
+  })
+
+  it('«Показать все»: the other plans, «Новый план», «Прошедшие», «С нуля»; a past workout is chosen as is', async () => {
+    const { fetchMock } = setup(false, { [ME.id]: [CHEST, LEGS] })
+    const mine = await block('Я')
+    await waitFor(() => expect(chosen(mine)).toBe('Грудь'))
+    const more = within(mine).getByRole('button', { name: 'Показать все' })
+    expect(more.getAttribute('aria-expanded')).toBe('false')
+
+    showAll(mine)
+
+    expect(within(mine).getByRole('button', { name: 'Свернуть' }).getAttribute('aria-expanded')).toBe('true')
+    expect(listed(mine)).toEqual(['Ноги', 'С нуля — выберу упражнения сам'])
+    expect(within(mine).getByRole('button', { name: 'Новый план' })).toBeTruthy()
+    expect(within(mine).getByText('Прошедшие')).toBeTruthy()
+
+    fireEvent.click(within(mine).getByRole('button', { name: /^25\.09/ }))
+    expect(chosen(mine)).toBe(`${CURL}, Скручивания`)
+    expect(label(mine)).toBe('как в прошлый раз')
+    expect(days(mine)).toBe('9')
+    expect(caption(mine)).toBe('дней назад')
+
+    fireEvent.click(startButton())
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live')).toEqual([
+      { participants: [ME.id], sources: [{ user_id: ME.id, session_id: 17 }] },
+    ]))
+  })
+
+  it('«С нуля»: no plan, the number unlit; the plans stay in the list', async () => {
+    const { fetchMock } = setup(false, { [ME.id]: [CHEST] })
+    const mine = await block('Я')
+    await waitFor(() => expect(chosen(mine)).toBe('Грудь'))
+    showAll(mine)
+    fireEvent.click(within(mine).getByRole('button', { name: 'С нуля — выберу упражнения сам' }))
+
+    expect(chosen(mine)).toBe('С нуля')
+    expect(label(mine)).toBe('без плана')
+    expect(days(mine)).toBe('ещё не делал')
+    showAll(mine)
+    expect(listed(mine)).toEqual(['Грудь'])
+
+    fireEvent.click(startButton())
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live')).toEqual([
+      { participants: [ME.id], sources: [{ user_id: ME.id }] },
+    ]))
+  })
+
+  it('no plans: «С нуля» with «планов пока нет»; nothing else at all — «Новый план» in place of «Показать все»', async () => {
+    setup(true, {}, TODAY)
+    const mine = await block('Я')
+    await waitFor(() => expect(chosen(mine)).toBe('С нуля'))
+    expect(label(mine)).toBe('Я · планов пока нет')
+    expect(within(mine).getByRole('button', { name: 'Показать все' })).toBeTruthy()  // past workouts
+
+    fireEvent.click(clientSlot())
+    fireEvent.click(within(sheet()).getByRole('button', { name: /^Пётр/ }))
+    const petr = await block('Пётр')
+    await waitFor(() => expect(chosen(petr)).toBe('С нуля'))
+    expect(within(petr).queryByRole('button', { name: 'Показать все' })).toBeNull()
+    expect(within(petr).getByRole('button', { name: 'Новый план' })).toBeTruthy()
+  })
+})
+
+describe('Plans are made and changed on the start screen', () => {
+  it('«Новый план»: a name and exercises from the window of ticks; saved for later, nothing starts', async () => {
+    const { fetchMock, onStarted } = setup(false, { [ME.id]: [LEGS] })
+    const mine = await block('Я')
+    await waitFor(() => expect(chosen(mine)).toBe('Ноги'))
+    showAll(mine)
     fireEvent.click(within(mine).getByRole('button', { name: 'Новый план' }))
 
-    const editor = screen.getByRole('dialog', { name: 'Новый план' })
-    const save = within(editor).getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    fireEvent.change(within(editor).getByLabelText('Название'), { target: { value: '  Спина ' } })
-    expect(save.disabled).toBe(true)  // no exercises yet
+    const editor = () => screen.getByRole('dialog', { name: 'Новый план' })
+    const save = () => within(editor()).getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement
+    expect(save().disabled).toBe(true)
+    fireEvent.change(within(editor()).getByLabelText('Название'), { target: { value: '  Спина ' } })
+    expect(save().disabled).toBe(true)  // no exercises yet
 
-    fireEvent.click(within(editor).getByRole('button', { name: 'Упражнения' }))
-    const picker = screen.getByRole('dialog', { name: 'Добавить упражнение' })
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Добавить упражнение' }))
+    const picker = screen.getByRole('dialog', { name: 'Добавить упражнения' })
     fireEvent.click(within(picker).getByRole('button', { name: /^Подтягивания/ }))
-    fireEvent.click(within(picker).getByRole('button', { name: /^Тяга в наклоне/ }))
+    fireEvent.click(within(picker).getByRole('button', { name: /^Присед/ }))
     expect(within(picker).queryByRole('checkbox')).toBeNull()  // no «И Иван тоже» in a plan
-    fireEvent.click(within(picker).getByRole('button', { name: 'Добавить 2' }))
+    fireEvent.click(within(picker).getByRole('button', { name: /^Добавить 2$/ }))
 
-    expect(screen.queryByRole('dialog', { name: 'Добавить упражнение' })).toBeNull()
-    const list = within(screen.getByRole('dialog', { name: 'Новый план' })).getByRole('list', { name: 'Упражнения плана' })
-    expect(within(list).getAllByRole('listitem').map(li => li.querySelector('.plan-ex__name')!.textContent))
-      .toEqual(['Подтягивания', 'Тяга в наклоне'])
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Новый план' })).getByRole('button', { name: 'Сохранить' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Добавить упражнения' })).toBeNull())
+    const list = within(editor()).getByRole('list', { name: 'Упражнения плана' })
+    expect([...list.querySelectorAll('.pe-row__name')].map(e => e.textContent)).toEqual(['Подтягивания', 'Присед'])
+    // «прошлый раз» of each exercise, from one request
+    expect([...list.querySelectorAll('.pe-row .t-s')].map(e => e.textContent)).toEqual(['ещё не делал', 'прошлый раз 100 × 5'])
+    fireEvent.click(save())
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Новый план' })).toBeNull())
-    expect(bodiesOf(fetchMock, 'POST /api/plans')).toEqual([{ name: 'Спина', exercises: ['Подтягивания', 'Тяга в наклоне'] }])
+    expect(bodiesOf(fetchMock, 'POST /api/plans')).toEqual([{ name: 'Спина', exercises: ['Подтягивания', 'Присед'] }])
     // never done, the new plan heads the queue; what was chosen for today stays
-    expect(await within(mine).findByText('Спина')).toBeTruthy()
-    expect(options(mine)[0]).toBe('( ) Следующий по очередиСпина2 упр. · ещё не делал')
-    expect(chosenIn(mine)).toEqual(['Ноги2 упр. · последний раз 30.09'])
+    expect(chosen(mine)).toBe('Ноги')
+    expect(label(mine)).toBe('план')
+    await waitFor(() => expect(listed(mine)).toEqual(['Спина', 'С нуля — выберу упражнения сам']))  // the list stays open
     expect(onStarted).not.toHaveBeenCalled()
     expect(requests(fetchMock)).not.toContain('POST /api/live')
   })
 
-  it('«Сохранить как план» on a past workout: the same window with its exercises, named by their groups', async () => {
-    const { fetchMock } = setup(true, { [ME.id]: [], [IVAN]: [] })
-    await toSource(true, true)
+  it('«Сохранить как план» on a past workout: its exercises, named by their groups; the trainer saves the client’s', async () => {
+    const { fetchMock } = setup(true, { [ME.id]: [], [IVAN]: [] }, TODAY)
     const mine = await block('Я')
     const ivan = await block('Иван')
 
-    fireEvent.click(await within(mine).findByRole('button', { name: /^Сохранить как план/ }))
+    showAll(mine)
+    fireEvent.click(within(mine).getByRole('button', { name: 'Сохранить как план: 25.09' }))
     let editor = screen.getByRole('dialog', { name: 'Сохранить как план' })
     expect((within(editor).getByLabelText('Название') as HTMLInputElement).value).toBe('Руки + пресс')
-    expect(within(editor).getAllByRole('listitem').map(li => li.querySelector('.plan-ex__name')!.textContent))
-      .toEqual([CURL, 'Скручивания'])
+    expect([...editor.querySelectorAll('.pe-row__name')].map(e => e.textContent)).toEqual([CURL, 'Скручивания'])
     fireEvent.change(within(editor).getByLabelText('Название'), { target: { value: 'Руки' } })
     fireEvent.click(within(editor).getByRole('button', { name: 'Сохранить' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
-    // the trainer saves Ivan's workout as Ivan's plan
-    fireEvent.click(within(ivan).getByRole('button', { name: /^Сохранить как план/ }))
+    // Ivan's past workout chosen first, then saved from its card as Ivan's plan
+    showAll(ivan)
+    fireEvent.click(within(ivan).getByRole('button', { name: /^25\.09/ }))
+    fireEvent.click(within(card(ivan)).getByRole('button', { name: 'Сохранить как план' }))
     editor = screen.getByRole('dialog', { name: 'Сохранить как план' })
+    expect(within(editor).getByText('Иван')).toBeTruthy()  // whose plan it is
     expect((within(editor).getByLabelText('Название') as HTMLInputElement).value).toBe('Ноги')
     fireEvent.click(within(editor).getByRole('button', { name: 'Сохранить' }))
 
@@ -258,20 +385,21 @@ describe('Plans are made and changed in «С чего начать»', () => {
       { name: 'Руки', exercises: [CURL, 'Скручивания'] },
       { name: 'Ноги', exercises: ['Присед', 'Жим ногами', 'Выпады'], user_id: IVAN },
     ]))
-    expect(await within(ivan).findByText('Ноги')).toBeTruthy()
-    expect(requests(fetchMock)).toContain('GET /api/plans?user_id=5')
+    expect(requests(fetchMock)).toContain(`GET /api/plans?user_id=${IVAN}`)
+    expect(requests(fetchMock)).toContain(`GET /api/live/last-all?user_id=${IVAN}`)
+    await waitFor(() => expect(requests(fetchMock).filter(r => r === `GET /api/plans?user_id=${IVAN}`)).toHaveLength(2))
+    showAll(ivan)
+    await waitFor(() => expect(listed(ivan)).toContain('Ноги'))
   })
 
-  it('«Изменить»: name, exercises and their order by the handle', async () => {
-    const { fetchMock } = setup(false, { [ME.id]: [CHEST, LEGS] })
-    await toSource(false)
+  it('«Изменить» on the card: name, exercises and their order by the handle', async () => {
+    const { fetchMock } = setup(false, { [ME.id]: [LEGS, CHEST] })
     const mine = await block('Я')
-    expect(within(mine).queryByRole('button', { name: /^Изменить/ })).toBeNull()  // folded: no edit buttons
-    fireEvent.click(await within(mine).findByRole('button', { name: 'Показать все' }))
+    await waitFor(() => expect(chosen(mine)).toBe('Ноги'))
 
-    fireEvent.click(within(mine).getByRole('button', { name: 'Изменить план «Ноги»' }))
+    fireEvent.click(within(card(mine)).getByRole('button', { name: 'Изменить' }))
     const editor = screen.getByRole('dialog', { name: 'Изменить план' })
-    const names = () => within(editor).getAllByRole('listitem').map(li => li.querySelector('.plan-ex__name')!.textContent)
+    const names = () => [...editor.querySelectorAll('.pe-row__name')].map(e => e.textContent)
     expect(names()).toEqual(['Присед', 'Выпады'])
 
     const lunges = within(within(editor).getAllByRole('listitem')[1]).getByRole('button', { name: 'Переместить упражнение' })
@@ -284,16 +412,15 @@ describe('Plans are made and changed in «С чего начать»', () => {
     fireEvent.click(within(editor).getByRole('button', { name: 'Сохранить' }))
 
     await waitFor(() => expect(bodiesOf(fetchMock, 'PUT /api/plans/4')).toEqual([{ name: 'Выпады', exercises: ['Выпады'] }]))
-    expect(await within(mine).findByText('Выпады')).toBeTruthy()
+    await waitFor(() => expect(chosen(mine)).toBe('Выпады'))
   })
 
   it('«Удалить план» asks inside the app first; the chosen plan gives way to the next one', async () => {
     const { fetchMock } = setup(false, { [ME.id]: [CHEST, LEGS] })
-    await toSource(false)
     const mine = await block('Я')
-    fireEvent.click(await within(mine).findByRole('button', { name: 'Показать все' }))
+    await waitFor(() => expect(chosen(mine)).toBe('Грудь'))
 
-    fireEvent.click(within(mine).getByRole('button', { name: 'Изменить план «Грудь»' }))
+    fireEvent.click(within(card(mine)).getByRole('button', { name: 'Изменить' }))
     fireEvent.click(screen.getByRole('button', { name: 'Удалить план' }))
     let ask = screen.getByRole('dialog', { name: 'Удалить план «Грудь»?' })
     fireEvent.click(within(ask).getByRole('button', { name: 'Отмена' }))
@@ -305,38 +432,38 @@ describe('Plans are made and changed in «С чего начать»', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(requests(fetchMock).filter(r => r.startsWith('DELETE'))).toEqual(['DELETE /api/plans/3'])
-    await waitFor(() => expect(within(mine).queryByText('Грудь')).toBeNull())
-    expect(chosenIn(mine)).toEqual(['Следующий по очередиНоги2 упр. · последний раз 30.09'])
+    await waitFor(() => expect(chosen(mine)).toBe('Ноги'))
+    expect(label(mine)).toBe('следующий по очереди')
   })
 })
 
 describe('«Что за тренировка»: strength, boxing, other', () => {
-  it('three kinds, strength chosen by default; strength leads to «С чего начать»', async () => {
-    setup(false)
+  it('three kinds, strength chosen by default; boxing and other are a text, no plans', async () => {
+    setup(false, { [ME.id]: [CHEST] })
     expect(screen.getAllByRole('radio').map(r => r.textContent)).toEqual(['Силовая', 'Бокс', 'Другое'])
     expect(kind('Силовая').getAttribute('aria-checked')).toBe('true')
     expect(screen.queryByLabelText('Что делали')).toBeNull()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Дальше' }))
-
-    expect(await screen.findByText('С чего начать')).toBeTruthy()
-  })
-
-  it('the trainer records boxing for himself and a client: text, «Сохранить», saved at once', async () => {
-    const { fetchMock, onNoteSaved, onStarted } = setup(true)
-    fireEvent.click(await screen.findByRole('button', { name: 'Иван' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Дальше' }))
+    expect(await block('Я')).toBeTruthy()
 
     fireEvent.click(kind('Бокс'))
-    expect(screen.queryByRole('button', { name: 'Дальше' })).toBeNull()
-    const save = screen.getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement
+    expect(screen.queryByText('С чего начать')).toBeNull()
+    expect(screen.getByLabelText('Что делали')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Начать' })).toBeNull()
+  })
+
+  it('the trainer records boxing for himself and a client: text, «Сохранить бокс», saved at once', async () => {
+    const { fetchMock, onNoteSaved, onStarted } = setup(true, {}, TODAY)
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Иван — выбрать другого'))
+
+    fireEvent.click(kind('Бокс'))
+    const save = screen.getByRole('button', { name: 'Сохранить бокс' }) as HTMLButtonElement
     expect(save.disabled).toBe(true)  // nothing written yet
     fireEvent.change(screen.getByLabelText('Что делали'), { target: { value: '  3 раунда на мешке\nспарринг  ' } })
     fireEvent.click(save)
 
     await waitFor(() => expect(onNoteSaved).toHaveBeenCalled())
     expect(bodiesOf(fetchMock, 'POST /api/sessions/note')).toEqual([
-      { participants: [900, IVAN], kind: 'boxing', notes: '3 раунда на мешке\nспарринг' },
+      { participants: [ME.id, IVAN], kind: 'boxing', notes: '3 раунда на мешке\nспарринг' },
     ])
     expect(onStarted).not.toHaveBeenCalled()
     expect(requests(fetchMock)).not.toContain('POST /api/live')
@@ -349,6 +476,6 @@ describe('«Что за тренировка»: strength, boxing, other', () => 
     fireEvent.click(screen.getByRole('button', { name: 'Сохранить' }))
 
     await waitFor(() => expect(onNoteSaved).toHaveBeenCalled())
-    expect(bodiesOf(fetchMock, 'POST /api/sessions/note')).toEqual([{ participants: [900], kind: 'other', notes: 'йога 40 минут' }])
+    expect(bodiesOf(fetchMock, 'POST /api/sessions/note')).toEqual([{ participants: [ME.id], kind: 'other', notes: 'йога 40 минут' }])
   })
 })
