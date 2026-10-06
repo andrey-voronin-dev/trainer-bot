@@ -25,7 +25,7 @@ export const utcDatesOf = (day: string) => [addDays(day, -1), day]
 /** Same slot whatever the server appended ("…:00", "…:00Z"). */
 export const sameSlot = (a: string, b: string) => a.slice(0, 16) === b.slice(0, 16)
 
-/** «Андрею», «Илье», «Никите», «Игорю», «Максу»: the dative of a first name for «Запись к …».
+/** «Сергею», «Илье», «Никите», «Игорю», «Максу»: the dative of a first name for «Запись к …».
  *  Russian names only roughly; an unknown name stays as it is. */
 export function dative(name: string): string {
   const n = name.trim()
