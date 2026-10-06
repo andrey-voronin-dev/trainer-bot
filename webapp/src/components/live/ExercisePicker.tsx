@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
-import { CheckboxIcon, CloseIcon, PlusIcon } from '../Icons'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { api } from '../../api/client'
-import type { DictionaryExercise, ExerciseDictionary } from '../../api/types'
+import type { DictionaryExercise, ExerciseDictionary, LastTop } from '../../api/types'
 import { findExact, searchExercises } from '../../lib/dictionary'
+import { CheckboxIcon, PlusIcon, SearchIcon } from '../Icons'
+import { lastTopText } from './lastTops'
+import Sheet from './Sheet'
 
 export interface OtherParticipant {
   sessionId: number
@@ -22,7 +24,11 @@ export class AddExercisesError extends Error {
 interface Props {
   dictionary: ExerciseDictionary | null
   taken: string[]  // already in the current person's workout (or in the plan)
-  takenLabel?: string  // what is written on those instead of the group
+  takenLabel?: string  // what is written on those instead of «прошлый раз»
+  /** «прошлый раз …» of the person, by exercise; null while loading. */
+  tops?: Record<string, LastTop> | null
+  /** Whose workout it is, next to the title, when several people train. */
+  who?: { label: string; color: string } | null
   /** The other people of a joint workout; empty when one person trains. */
   others: OtherParticipant[]
   /** Adds the exercises in this order to the current person and to the sessions in `alsoFor`;
@@ -32,17 +38,19 @@ interface Props {
   onDictionaryChange: (d: ExerciseDictionary) => void
 }
 
-/** «+ упражнение»: a plan for the workout in one go. A tap marks an exercise with its number
- *  in the order of taps (a second tap unmarks it); marks survive a new search; «Добавить N»
- *  adds them in that order (the handle on the list moves them later). Search by name and
- *  synonyms (case and ё/е do not matter); «Добавить новое» saves a
+/** «Добавить упражнения» (TR12, CL08): a plan for the workout in one go. A tap ticks an exercise
+ *  and gives it its number in the order of taps (a second tap unticks it); ticks survive a new
+ *  search and another group; «Добавить N» adds them in that order (the handle in the plan moves
+ *  them later). Search by name and synonyms (case and ё/е do not matter), filter by muscle
+ *  group; every row says «прошлый раз …». «Новое упражнение» saves a
  *  name with its group to custom_exercises and marks it. In a joint workout «И <имя> тоже»
  *  adds the marked exercises to someone else as well; those boxes are off every time the
  *  window opens: people training together often do different exercises. */
 export default function ExercisePicker({
-  dictionary, taken, takenLabel = 'уже в тренировке', others, onAdd, onClose, onDictionaryChange,
+  dictionary, taken, takenLabel = 'уже в тренировке', tops = null, who = null, others, onAdd, onClose, onDictionaryChange,
 }: Props) {
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('')  // a muscle group; '' = all
   const [marked, setMarked] = useState<string[]>([])
   const [alsoFor, setAlsoFor] = useState<number[]>([])
   const [adding, setAdding] = useState(false)
@@ -110,112 +118,119 @@ export default function ExercisePicker({
     }
   }
 
-  return (
-    <div className={`live-picker${marked.length > 0 ? ' live-picker--with-bar' : ''}`} role="dialog" aria-label="Добавить упражнение">
-      <div className="live-picker__top">
-        <button type="button" className="live-icon-btn" aria-label="Закрыть" onClick={onClose}><CloseIcon /></button>
-        {adding ? (
-          <strong className="live-picker__heading">Новое упражнение</strong>
-        ) : (
-          <input
-            className="form-input live-picker__search"
-            placeholder="Поиск: жим, присед, бицепс…"
-            aria-label="Поиск упражнения"
-            value={query}
-            autoFocus
-            onChange={e => setQuery(e.target.value)}
-          />
-        )}
-      </div>
+  const groups = dictionary?.groups ?? []
+  const shown = filter ? found.filter(item => item.group === filter) : found
 
-      {error && <p className="form-error" role="alert">{error}</p>}
+  return (
+    <Sheet
+      title="Добавить упражнения"
+      tall
+      onClose={onClose}
+      aside={who && <span className="t-l" style={{ color: who.color }}>{who.label}</span>}
+    >
+      {error && <p className="t-err" role="alert">{error}</p>}
 
       {adding ? (
-        <div className="live-picker__new">
-          <label className="form-label" htmlFor="new-exercise-name">Название</label>
+        <div className="t-sheet__body pk-new">
+          <span className="t-h2">Новое упражнение</span>
+          <label className="t-l" htmlFor="new-exercise-name">Название</label>
           <input
             id="new-exercise-name"
-            className="form-input"
+            className="t-field"
             value={newName}
             autoFocus
             onChange={e => setNewName(e.target.value)}
           />
-          <span className="form-label">Группа</span>
-          <div className="live-chips">
-            {(dictionary?.groups ?? []).map(g => (
+          <span className="t-l">Группа</span>
+          <div className="pk-filters pk-filters--wrap">
+            {groups.map(g => (
               <button
                 key={g}
                 type="button"
-                className={`live-chip-btn${group === g ? ' is-on' : ''}`}
+                className="pk-f"
                 aria-pressed={group === g}
                 onClick={() => setGroup(g)}
               >{g}</button>
             ))}
           </div>
-          <button type="button" className="btn btn-primary live-big" disabled={busy || !newName.trim() || !group} onClick={saveNew}>
+          <button type="button" className="t-main" disabled={busy || !newName.trim() || !group} onClick={saveNew}>
             Сохранить и отметить
           </button>
-          <button type="button" className="btn btn-ghost live-big" onClick={backToSearch}>Назад к поиску</button>
+          <button type="button" className="t-second" onClick={backToSearch}>Назад к поиску</button>
         </div>
       ) : (
         <>
-          {dictionary === null && <p className="hint">Загружаю словарь…</p>}
-          <ul className="live-picker__list">
-            {found.map(item => {
-              const number = marked.indexOf(item.name) + 1
-              const already = taken.includes(item.name) && number === 0
-              return (
-                <li key={item.name}>
-                  <button
-                    type="button"
-                    className={number > 0 ? 'is-marked' : undefined}
-                    aria-pressed={number > 0}
-                    disabled={busy || already}
-                    onClick={() => toggleMark(item.name)}
-                  >
-                    <span className="pick-mark" aria-hidden="true"><CheckboxIcon on={number > 0} size={24} /></span>
-                    <span className="pick-name">{item.name}</span>
-                    <em>{already ? takenLabel : item.group}</em>
-                    {number > 0 && <span className="pick-ord n" aria-hidden="true">{number}</span>}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-          {query.trim() && !exact && (
+          <label className="t-search">
+            <span><SearchIcon size={20} /></span>
+            <input
+              placeholder="Поиск: жим, присед, бицепс…"
+              aria-label="Поиск упражнения"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+            />
+          </label>
+          {groups.length > 0 && (
+            <div className="pk-filters" role="group" aria-label="Группы мышц">
+              {['', ...groups].map(g => (
+                <button key={g || 'all'} type="button" className="pk-f" aria-pressed={filter === g} onClick={() => setFilter(g)}>
+                  {g || 'все'}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="t-sheet__body">
+            {dictionary === null && <p className="t-s">Загружаю словарь…</p>}
+            <ul className="pk-list" aria-label="Упражнения">
+              {shown.map(item => {
+                const number = marked.indexOf(item.name) + 1
+                const already = taken.includes(item.name) && number === 0
+                return (
+                  <li key={item.name}>
+                    <button
+                      type="button"
+                      className={`pk-item t-c6${number > 0 ? ' is-marked' : ''}${already ? ' is-taken' : ''}`}
+                      aria-pressed={number > 0}
+                      disabled={busy || already}
+                      onClick={() => toggleMark(item.name)}
+                    >
+                      <span className="pick-mark" aria-hidden="true"><CheckboxIcon on={number > 0} size={24} /></span>
+                      <span className="pk-item__text">
+                        <span className="t-bs pick-name">{item.name}</span>
+                        <span className="t-s t-tn">{already ? takenLabel : tops ? lastTopText(tops[item.name]) : item.group}</span>
+                      </span>
+                      {number > 0 && <span className="pick-ord n n32" aria-hidden="true">{number}</span>}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
             <button
               type="button"
-              className="btn btn-secondary live-big"
+              className="t-lk"
               onClick={() => { setNewName(query.trim()); setAdding(true) }}
-            ><span className="ic"><PlusIcon size={16} />Добавить новое: «{query.trim()}»</span></button>
-          )}
-          {!query.trim() && (
-            <button type="button" className="btn btn-ghost live-big" onClick={() => { setNewName(''); setAdding(true) }}>
-              <span className="ic"><PlusIcon size={16} />Добавить новое</span>
-            </button>
+            ><PlusIcon size={14} />{query.trim() && !exact ? `Новое упражнение: «${query.trim()}»` : 'Новое упражнение'}</button>
+          </div>
+          {marked.length > 0 && (
+            <div className="pk-bar">
+              {others.map(o => (
+                <label key={o.sessionId} className={`t-check${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`} style={{ '--c': 'var(--blue)' } as CSSProperties}>
+                  <input
+                    type="checkbox"
+                    className="vh"
+                    checked={alsoFor.includes(o.sessionId)}
+                    onChange={e => toggleAlso(o.sessionId, e.target.checked)}
+                  />
+                  <CheckboxIcon on={alsoFor.includes(o.sessionId)} size={24} />
+                  <span>И {o.label} тоже</span>
+                </label>
+              ))}
+              <button type="button" className="t-main pk-add" disabled={busy} onClick={addMarked}>
+                {busy ? 'Добавляю…' : <>Добавить{' '}<span className="n n32">{marked.length}</span></>}
+              </button>
+            </div>
           )}
         </>
       )}
-
-      {marked.length > 0 && !adding && (
-        <div className="live-picker__bar">
-          {others.map(o => (
-            <label key={o.sessionId} className={`live-switch${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`}>
-              <input
-                type="checkbox"
-                className="vh"
-                checked={alsoFor.includes(o.sessionId)}
-                onChange={e => toggleAlso(o.sessionId, e.target.checked)}
-              />
-              <CheckboxIcon on={alsoFor.includes(o.sessionId)} size={24} />
-              <span>И {o.label} тоже</span>
-            </label>
-          ))}
-          <button type="button" className="btn btn-primary live-big live-picker__add" disabled={busy} onClick={addMarked}>
-            {busy ? 'Добавляю…' : `Добавить ${marked.length}`}
-          </button>
-        </div>
-      )}
-    </div>
+    </Sheet>
   )
 }

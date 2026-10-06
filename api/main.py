@@ -9,8 +9,10 @@ from bot.db.base import init_db
 from api.routes.admin import router as admin_router
 from api.routes.auth import router as auth_router
 from api.routes.bodyweight import router as bodyweight_router
+from api.routes.clients import router as clients_router
 from api.routes.bookings import router as bookings_router
 from api.routes.exercises import router as exercises_router
+from api.routes.goal import router as goal_router
 from api.routes.live import router as live_router
 from api.routes.plans import router as plans_router
 from api.routes.sessions import router as sessions_router
@@ -44,6 +46,8 @@ app.include_router(admin_router, prefix="/api")
 app.include_router(exercises_router, prefix="/api")
 app.include_router(live_router, prefix="/api")
 app.include_router(plans_router, prefix="/api")
+app.include_router(goal_router, prefix="/api")
+app.include_router(clients_router, prefix="/api")
 
 # Serve built React app if present (production / Docker)
 _static_dir = os.path.join(os.path.dirname(__file__), "static")

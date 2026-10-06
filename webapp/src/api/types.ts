@@ -5,12 +5,36 @@ export interface User {
   created_at: string
   is_admin: boolean
   favorite_exercises: string[]
+  trainer_name?: string | null  // whom bookings are with
+}
+
+/** The weekly goal and the streak: training days (strength or boxing) a week, Moscow weeks. */
+export interface Goal {
+  goal: number
+  done: number  // training days this week so far
+  streak: number  // weeks in a row that reached the goal
+  best: number
+  week_start: string  // YYYY-MM-DD, Monday
+}
+
+/** A client at a glance for the trainer (TR16, TR18). */
+export interface ClientOverview {
+  id: number
+  first_name: string
+  username: string | null
+  weight_kg: number | null
+  weight_date: string | null
+  weight_avg7: number | null
+  weight_week: number | null  // the 7-day mean against the one a week earlier
+  last_workout: { date: string; kind: WorkoutKind; notes: string | null; exercises: string[] } | null
+  goal: Goal
 }
 
 export interface AdminUser {
   id: number
   first_name: string
   username: string | null
+  last_done?: string | null  // Moscow date (YYYY-MM-DD) of the last finished workout
 }
 
 export interface ClientProfile {
@@ -83,7 +107,9 @@ export interface BodyWeightEntry {
 
 export interface ExercisePR {
   name: string
-  max_weight: number
+  max_weight: number  // the heaviest working set, full weight
+  reps?: number  // of that set
+  last_done?: string | null  // Moscow date the exercise was last done
 }
 
 export interface ExerciseProgressPoint {
@@ -166,6 +192,14 @@ export interface LastSet {
 export interface LastSets {
   date: string  // Moscow date, "YYYY-MM-DD"
   sets: LastSet[]
+}
+
+/** The heaviest set of the last workout with an exercise (/api/live/last-all). */
+export interface LastTop {
+  exercise: string
+  date: string  // Moscow date, "YYYY-MM-DD"
+  weight_kg: number  // full weight, both sides
+  reps: number
 }
 
 export type LiveSet = Omit<WorkoutSet, 'exercise'>

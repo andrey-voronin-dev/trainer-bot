@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Табло — главная</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tektur:wght@400;600;700&amp;display=swap">
+<style>
+@font-face{font-family:'DSEG7';src:url(../../../webapp/src/assets/fonts/DSEG7Classic-Bold.woff2) format('woff2');font-weight:700;font-style:normal;size-adjust:74%}
+body{margin:0}
+button{cursor:pointer;font-family:'Tektur',sans-serif}
+.n{font-family:'DSEG7','Tektur',sans-serif;font-weight:700;line-height:1}
+.n200{font-size:200px}.n104{font-size:104px}.n64{font-size:64px}.n32{font-size:32px}.n24{font-size:24px}
+.dg{display:inline-grid}.dg>span{grid-area:1/1;text-align:center}.gh{color:var(--g)}
+.h1{font-size:24px;font-weight:700;line-height:1.15}.h2{font-size:18px;font-weight:700;line-height:1.2}
+.b{font-size:15px;line-height:1.35}.bs{font-size:15px;font-weight:600;line-height:1.3}
+.s{font-size:12px;line-height:1.35;color:#8F8A80}.l{font-size:12px;font-weight:600;color:#8F8A80}
+.tn{font-variant-numeric:tabular-nums}
+.nav{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#111214;padding:4px 4px 6px}
+.nav button{height:48px;border:none;padding:0;background:transparent;color:#8F8A80;display:flex;align-items:center;justify-content:center}
+.nav button[aria-current="page"]{color:#FFB23F}
+.nav svg{display:block}
+.gb{display:flex;align-items:center;justify-content:center;padding:0;width:44px;height:44px;clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px);border:1px solid transparent;background:#1A1B1E;color:#EDE7DB;font-size:18px;font-weight:700}
+.key{display:inline-flex;align-items:center;gap:6px}
+.key i{display:block;width:14px;height:6px;clip-path:polygon(3px 0,11px 0,14px 50%,11px 100%,3px 100%,0 50%)}
+.sg{clip-path:polygon(var(--p,3px) 0,calc(100% - var(--p,3px)) 0,100% 50%,calc(100% - var(--p,3px)) 100%,var(--p,3px) 100%,0 50%)}
+.ic{display:inline-flex;align-items:center;gap:6px}
+.vh{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.goalbtn{display:block;padding:0;border:none;background:transparent;color:inherit;text-align:left}
+.lc,.lc button,.lc label{text-transform:lowercase}
+</style>
+</helmet>
+<div class="lc" style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #111214; color: #EDE7DB; font-family: 'Tektur', system-ui, sans-serif;">
+  <div style="position: absolute; inset: 0; overflow-y: auto; padding: 16px 16px 187px; box-sizing: border-box; display: flex; flex-direction: column; gap: 16px;">
+    <section aria-label="Серия" style="padding: 16px; clip-path: polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px); border: 1px solid transparent; background: #0B0C0D; display: flex; flex-direction: column; gap: 14px;">
+      <div style="display: flex; align-items: flex-end; gap: 12px;">
+        <span class="n n200" aria-label="{{ streak }}" style="--g: #2B2418; color: #FFB23F; line-height: 0.8;"><span class="dg"><span class="gh">8</span><span></span></span><span class="dg"><span class="gh">8</span><span>{{ streak }}</span></span></span>
+        <div style="display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px;">
+          <span class="h2">{{ weeksWord }}<br>подряд</span>
+          <span style="display: flex; align-items: baseline; gap: 6px;"><span class="s">лучшая</span><span class="n n24">{{ best }}</span></span>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px;">
+        <button type="button" class="goalbtn" onClick="{{ toggleEdit }}" aria-label="цель: {{ goal }} в неделю — изменить"><div class="n n64" style="--g: {{ progressGhost }}; color: {{ progressColor }};"><span class="dg"><span class="gh">8</span><span>{{ done }}</span></span><span style="color: #8F8A80;">/<span class="dg"><span class="gh">8</span><span>{{ goal }}</span></span></span></div><div class="l" style="margin-top: 8px;">на этой неделе</div></button>
+        <div><div class="n n64" style="--g: {{ leftGhost }}; color: {{ leftColor }};"><span class="dg"><span class="gh">8</span><span>{{ left }}</span></span></div><div class="l" style="margin-top: 8px;">{{ leftLabel }}</div></div>
+      </div>
+      <sc-if value="{{ editing }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; align-items: center; gap: 10px; padding-top: 10px;">
+          <button type="button" class="gb" aria-label="Меньше" onClick="{{ dec }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,12.00 4.90,13.50 19.10,13.50 20.60,12.00 19.10,10.50 4.90,10.50"></polygon></svg></button>
+          <span class="n n32" style="color: #FFB23F; min-width: 28px; text-align: center;">{{ goal }}</span>
+          <button type="button" class="gb" aria-label="Больше" onClick="{{ inc }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,12.00 4.90,13.50 9.10,13.50 10.60,12.00 9.10,10.50 4.90,10.50"></polygon><polygon points="13.40,12.00 14.90,13.50 19.10,13.50 20.60,12.00 19.10,10.50 14.90,10.50"></polygon><polygon points="12.00,3.40 10.50,4.90 10.50,9.10 12.00,10.60 13.50,9.10 13.50,4.90"></polygon><polygon points="12.00,13.40 10.50,14.90 10.50,19.10 12.00,20.60 13.50,19.10 13.50,14.90"></polygon></svg></button>
+          <span class="s" style="flex: 1;">тренировок в неделю · силовые и бокс</span>
+        </div>
+      </sc-if>
+    </section>
+
+    <section aria-label="Расписание" style="flex: 1; display: flex; flex-direction: column; gap: 8px;">
+      <div style="display: flex; align-items: center; justify-content: space-between;">
+        <div style="display: flex; align-items: center; gap: 2px;">
+          <button type="button" aria-label="{{ prevLabel }}" onClick="{{ prev }}" style="width: 36px; height: 36px; border: 1px solid transparent; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); background: #1A1B1E; color: #FFB23F; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="15.60,4.40 13.48,4.40 8.80,9.08 8.80,11.20 10.92,11.20 15.60,6.52"></polygon><polygon points="8.80,12.80 8.80,14.92 13.48,19.60 15.60,19.60 15.60,17.48 10.92,12.80"></polygon></svg></button>
+          <span style="display: flex; flex-direction: column; align-items: center; min-width: 118px;">
+            <span class="bs">{{ rangeTitle }}</span>
+            <span class="s tn">{{ rangeSub }}</span>
+          </span>
+          <button type="button" aria-label="{{ nextLabel }}" onClick="{{ next }}" style="width: 36px; height: 36px; border: 1px solid transparent; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); background: #1A1B1E; color: #FFB23F; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="8.40,4.40 8.40,6.52 13.08,11.20 15.20,11.20 15.20,9.08 10.52,4.40"></polygon><polygon points="15.20,12.80 13.08,12.80 8.40,17.48 8.40,19.60 10.52,19.60 15.20,14.92"></polygon></svg></button>
+        </div>
+        <div role="radiogroup" aria-label="Вид" style="display: flex; gap: 4px; border: 1px solid transparent; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); overflow: hidden;">
+          <button type="button" role="radio" aria-checked="{{ isWeek }}" onClick="{{ showWeek }}" style="height: 32px; padding: 0 12px; border: none; background: {{ weekBg }}; color: {{ weekFg }}; font-size: 12px; font-weight: 700;">Неделя</button>
+          <button type="button" role="radio" aria-checked="{{ isMonth }}" onClick="{{ showMonth }}" style="height: 32px; padding: 0 12px; border: none; background: {{ monthBg }}; color: {{ monthFg }}; font-size: 12px; font-weight: 700;">Месяц</button>
+        </div>
+      </div>
+      <sc-if value="{{ isWeek }}" hint-placeholder-val="{{ true }}">
+        <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px;">
+          <sc-for list="{{ week }}" as="d" hint-placeholder-count="7">
+            <button type="button" onClick="{{ d.pick }}" aria-pressed="{{ d.isSel }}" aria-label="{{ d.aria }}" style="height: 92px; padding: 8px 0 6px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); border: {{ d.border }}; background: {{ d.bg }}; display: flex; flex-direction: column; align-items: center; justify-content: space-between; color: #EDE7DB;">
+              <span class="l" style="color: {{ d.labelColor }};">{{ d.wd }}</span>
+              <span class="n n24">{{ d.num }}</span>
+              <span class="sg" style="width: 76%; height: 6px; display: flex; background: {{ d.track }};"><span class="sg" style="width: {{ d.fillW }}; height: 6px; background: {{ d.fill }};"></span></span>
+              <span style="display: flex; align-items: center; gap: 4px; height: 14px;">
+                <sc-for list="{{ d.inits }}" as="i" hint-placeholder-count="1"><span style="font-size: 12px; font-weight: 700; line-height: 1; color: {{ i.c }};">{{ i.l }}</span></sc-for>
+              </span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-if>
+      <sc-if value="{{ isMonth }}" hint-placeholder-val="{{ false }}">
+        <div style="display: flex; flex-direction: column; gap: 4px;">
+          <div class="l" style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center;">
+            <span>пн</span><span>вт</span><span>ср</span><span>чт</span><span>пт</span><span>сб</span><span>вс</span>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px;">
+            <sc-for list="{{ month }}" as="d" hint-placeholder-count="35">
+              <button type="button" onClick="{{ d.pick }}" aria-pressed="{{ d.isSel }}" aria-label="{{ d.aria }}" style="height: 54px; padding: 5px 0 5px; clip-path: polygon(3px 0,calc(100% - 3px) 0,100% 3px,100% calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,0 calc(100% - 3px),0 3px); border: {{ d.border }}; background: {{ d.bg }}; display: flex; flex-direction: column; align-items: center; justify-content: space-between; color: {{ d.numColor }};">
+                <span class="tn" style="font-size: 12px; font-weight: 700; line-height: 1;">{{ d.num }}</span>
+                <span class="sg" style="--p: 2px; width: 70%; height: 4px; display: flex; background: {{ d.mTrack }};"><span class="sg" style="--p: 2px; width: {{ d.fillW }}; height: 4px; background: {{ d.fill }};"></span></span>
+                <span style="display: flex; align-items: center; gap: 3px; height: 12px;"><sc-for list="{{ d.inits }}" as="i" hint-placeholder-count="1"><span style="font-size: 12px; font-weight: 700; line-height: 1; color: {{ i.c }};">{{ i.l }}</span></sc-for></span>
+              </button>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+      <div class="s" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px;">
+        <span class="key"><i style="background: #A98BFF;"></i>силовая</span>
+        <span class="key"><i style="background: #FF5A4F;"></i>бокс</span>
+        <span class="key"><i style="background: #C9C3B8;"></i>другое</span>
+      </div>
+      <div style="padding: 10px 12px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); background: #0B0C0D; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 84px; box-sizing: border-box;">
+        <span class="bs">{{ sel.title }}</span>
+        <sc-for list="{{ sel.items }}" as="it" hint-placeholder-count="1">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <span style="flex: 1; min-width: 0;"><span class="b" style="display: block;">{{ it.name }}</span><span class="s tn" style="display: block;">{{ it.meta }}</span></span>
+          </div>
+        </sc-for>
+        <sc-for list="{{ sel.books }}" as="bk" hint-placeholder-count="2">
+          <div style="display: flex; align-items: center; gap: 10px; min-height: 24px;">
+            <span class="bs tn" style="min-width: 48px; color: {{ bk.c }};">{{ bk.t }}</span>
+            <span class="b">{{ bk.who }}</span>
+          </div>
+        </sc-for>
+        <sc-if value="{{ sel.empty }}" hint-placeholder-val="{{ false }}">
+          <span class="s">{{ sel.emptyText }}</span>
+        </sc-if>
+        <sc-if value="{{ sel.canOpen }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <button type="button" onClick="{{ sel.openIt }}" style="height: 36px; padding: 0; border: none; background: transparent; color: #FFB23F; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;">Открыть тренировку<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="8.40,4.40 8.40,6.52 13.08,11.20 15.20,11.20 15.20,9.08 10.52,4.40"></polygon><polygon points="15.20,12.80 13.08,12.80 8.40,17.48 8.40,19.60 10.52,19.60 15.20,14.92"></polygon></svg></button>
+          </div>
+        </sc-if>
+        <sc-if value="{{ sel.canBook }}" hint-placeholder-val="{{ true }}">
+          <button type="button" style="align-self: flex-start; height: 36px; padding: 0; border: none; background: transparent; color: #FFB23F; font-size: 15px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,12.00 4.90,13.50 9.10,13.50 10.60,12.00 9.10,10.50 4.90,10.50"></polygon><polygon points="13.40,12.00 14.90,13.50 19.10,13.50 20.60,12.00 19.10,10.50 14.90,10.50"></polygon><polygon points="12.00,3.40 10.50,4.90 10.50,9.10 12.00,10.60 13.50,9.10 13.50,4.90"></polygon><polygon points="12.00,13.40 10.50,14.90 10.50,19.10 12.00,20.60 13.50,19.10 13.50,14.90"></polygon></svg>записаться на этот день</button>
+        </sc-if>
+      </div>
+    </section>
+  </div>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 59px; padding: 12px 16px; z-index: 2; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.7));">
+    <button type="button" style="width: 100%; height: 100px; border: none; clip-path: polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px); background: #FFB23F; color: #111214; display: flex; align-items: center; justify-content: space-between; padding: 0 22px; text-align: left;">
+      <span style="display: flex; flex-direction: column; gap: 4px;">
+        <span class="h1">Начать</span>
+      </span>
+      <svg width="40" height="40" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="2.50,12.00 4.00,13.50 15.00,13.50 16.50,12.00 15.00,10.50 4.00,10.50"></polygon><polygon points="13.40,5.40 13.57,7.51 18.19,11.47 20.30,11.30 20.13,9.19 15.51,5.23"></polygon><polygon points="13.40,18.60 15.51,18.77 20.13,14.81 20.30,12.70 18.19,12.53 13.57,16.49"></polygon></svg>
+    </button>
+  </div>
+
+  <nav class="nav" style="z-index: 3;" aria-label="Разделы">
+    <button type="button" onClick="{{ n0.pick }}" aria-current="{{ n0.cur }}" aria-label="тренировка" style="color: {{ n0.fg }};"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,6.20 1.90,7.70 1.90,16.30 3.40,17.80 4.90,16.30 4.90,7.70"></polygon><polygon points="7.60,8.40 6.10,9.90 6.10,14.10 7.60,15.60 9.10,14.10 9.10,9.90"></polygon><polygon points="9.60,12.00 11.10,13.50 12.90,13.50 14.40,12.00 12.90,10.50 11.10,10.50"></polygon><polygon points="16.40,8.40 14.90,9.90 14.90,14.10 16.40,15.60 17.90,14.10 17.90,9.90"></polygon><polygon points="20.60,6.20 19.10,7.70 19.10,16.30 20.60,17.80 22.10,16.30 22.10,7.70"></polygon></svg></button>
+    <button type="button" onClick="{{ n1.pick }}" aria-current="{{ n1.cur }}" aria-label="статистика" style="color: {{ n1.fg }};"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.00,20.50 6.70,18.80 6.70,16.20 5.00,14.50 3.30,16.20 3.30,18.80"></polygon><polygon points="12.00,20.50 13.70,18.80 13.70,11.70 12.00,10.00 10.30,11.70 10.30,18.80"></polygon><polygon points="19.00,20.50 20.70,18.80 20.70,5.70 19.00,4.00 17.30,5.70 17.30,18.80"></polygon></svg></button>
+    <button type="button" onClick="{{ n2.pick }}" aria-current="{{ n2.cur }}" aria-label="вес" style="color: {{ n2.fg }};"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,17.50 5.20,16.68 6.82,12.40 6.00,10.60 4.20,11.42 2.58,15.70"></polygon><polygon points="7.60,8.60 9.00,10.00 15.00,10.00 16.40,8.60 15.00,7.20 9.00,7.20"></polygon><polygon points="18.00,10.60 17.18,12.40 18.80,16.68 20.60,17.50 21.42,15.70 19.80,11.42"></polygon><polygon points="12.00,17.60 13.93,17.18 16.02,13.93 15.60,12.00 13.67,12.42 11.58,15.67"></polygon><polygon points="3.80,21.00 5.20,22.40 18.80,22.40 20.20,21.00 18.80,19.60 5.20,19.60"></polygon></svg></button>
+    <button type="button" onClick="{{ n3.pick }}" aria-current="{{ n3.cur }}" aria-label="запись" style="color: {{ n3.fg }};"><svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.60,5.40 6.90,6.70 17.10,6.70 18.40,5.40 17.10,4.10 6.90,4.10"></polygon><polygon points="4.10,6.90 2.80,8.20 2.80,17.80 4.10,19.10 5.40,17.80 5.40,8.20"></polygon><polygon points="19.90,6.90 18.60,8.20 18.60,17.80 19.90,19.10 21.20,17.80 21.20,8.20"></polygon><polygon points="5.60,20.60 6.90,21.90 17.10,21.90 18.40,20.60 17.10,19.30 6.90,19.30"></polygon><polygon points="5.80,9.80 7.10,11.10 16.90,11.10 18.20,9.80 16.90,8.50 7.10,8.50"></polygon><polygon points="8.40,1.60 7.10,2.90 7.10,2.70 8.40,4.00 9.70,2.70 9.70,2.90"></polygon><polygon points="15.60,1.60 14.30,2.90 14.30,2.70 15.60,4.00 16.90,2.70 16.90,2.90"></polygon><polygon points="8.60,14.60 9.90,15.90 9.70,15.90 11.00,14.60 9.70,13.30 9.90,13.30"></polygon></svg></button>
+  </nav>
+
+  <sc-if value="{{ open.show }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: flex-end;">
+      <button type="button" aria-label="Закрыть" onClick="{{ open.close }}" style="position: absolute; inset: 0; border: none; background: rgba(5, 5, 6, 0.72);"></button>
+      <section role="dialog" aria-label="{{ open.title }}" style="position: relative; clip-path: polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px); background: #111214; padding: 10px 16px 24px; display: flex; flex-direction: column; gap: 12px;">
+        <span aria-hidden="true" style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #3A3D44;"></span>
+        <div style="display: flex; flex-direction: column; gap: 4px;">
+          <span style="display: flex; align-items: center; gap: 10px;"><span class="h1">{{ open.title }}</span></span>
+          <span class="s tn">{{ open.meta }}</span>
+        </div>
+        <div style="display: flex; flex-direction: column;">
+          <sc-for list="{{ open.ex }}" as="e" hint-placeholder-count="3">
+            <div class="b" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px;"><span>{{ e.name }}</span><span class="tn" style="color: #8F8A80;">{{ e.val }}</span></div>
+          </sc-for>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+          <button type="button" style="height: 52px; clip-path: polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px); border: none; background: #1A1B1E; color: #FFB23F; font-size: 15px; font-weight: 700;">Изменить</button>
+          <button type="button" onClick="{{ open.close }}" style="height: 52px; clip-path: polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px); border: none; background: #1A1B1E; color: #EDE7DB; font-size: 15px; font-weight: 600;">Закрыть</button>
+        </div>
+      </section>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {};
+    const view = s.view ?? 'week';
+    const wOff = s.wOff ?? 0;
+    const mOff = s.mOff ?? 0;
+    const goal = s.goal ?? 3;
+    const editing = s.editing ?? false;
+    const KIND = {
+      gym: { c: '#A98BFF', name: 'Силовая' },
+      box: { c: '#FF5A4F', name: 'Бокс' },
+      other: { c: '#C9C3B8', name: 'Другое' },
+    };
+    const CL = '#EDE7DB'; // клиенты без личных цветов — их отличает буква имени
+    const TODAY = new Date(2026, 9, 4);
+    const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+    const monday = d => addDays(d, -((d.getDay() + 6) % 7));
+    const todayKey = iso(TODAY);
+    const selKey = s.sel ?? todayKey;
+    const fmtDur = m => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
+
+    // выдуманные данные для макета: тренировки клиента и его записи к тренеру
+    const DATA = {};
+    const day = k => (DATA[k] = DATA[k] || { trains: [], books: [] });
+    const EX = {
+      'Грудь + руки': [['Жим лёжа', '70 × 8 ×4'], ['Разводка', '14 × 12 ×3'], ['Бицепс со штангой', '30 × 10 ×4'], ['Трицепс на блоке', '20 × 12 ×3']],
+      'Ноги': [['Присед', '80 × 8 ×4'], ['Жим ногами', '140 × 10 ×5'], ['Выпады', '20 × 12 ×3'], ['Икры', '50 × 15 ×4']],
+    };
+    const SPLIT = Object.keys(EX);
+    const gymDays = ['2026-09-01', '2026-09-03', '2026-09-05', '2026-09-08', '2026-09-09', '2026-09-11', '2026-09-14', '2026-09-16', '2026-09-18', '2026-09-21', '2026-09-23', '2026-09-25', '2026-09-29', '2026-10-01'];
+    gymDays.forEach((k, i) => {
+      const t = SPLIT[i % 2];
+      const sets = EX[t].reduce((n, e) => n + Number(e[1].split('×')[2] || 0), 0);
+      day(k).trains.push({ kind: 'gym', title: t, dur: 50 + (i * 17) % 55, sets, ex: EX[t] });
+    });
+    day('2026-09-27').trains.push({ kind: 'other', sets: 0, note: 'Бег, 6 км', ex: [] });
+    // записи к тренеру: буква под днём — «А», с кем встреча
+    ['2026-09-09 18:00', '2026-09-16 18:00', '2026-09-23 18:00', '2026-10-01 18:00', '2026-10-04 18:00', '2026-10-07 19:00',
+     '2026-10-11 18:00', '2026-10-14 19:00', '2026-10-16 19:00', '2026-10-21 19:00', '2026-11-04 18:00']
+      .forEach(x => day(x.slice(0, 10)).books.push({ t: x.slice(11), who: 'Тренер', c: CL }));
+
+    const WD = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+    const WD_FULL = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+    const MON_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+    const MON_NOM = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+    const dm = d => String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0');
+    const meta = t => (t.kind === 'gym' ? [t.ex.length + ' упр', t.sets + ' подходов', fmtDur(t.dur)].join(' · ') : t.note);
+
+    const cell = (d, compact, monthIdx) => {
+      const key = iso(d);
+      const info = DATA[key] || { trains: [], books: [] };
+      const today = key === todayKey;
+      const isSel = key === selKey;
+      const other = compact && d.getMonth() !== monthIdx;
+      const wdi = (d.getDay() + 6) % 7;
+      const title = (today ? 'Сегодня' : WD_FULL[wdi]) + ', ' + d.getDate() + ' ' + MON_GEN[d.getMonth()];
+      const tr = info.trains[0];
+      const books = info.books.slice().sort((a, b) => (a.t < b.t ? -1 : 1));
+      return {
+        key, other, num: String(d.getDate()), wd: WD[wdi], isSel, title, aria: title.toLowerCase(), trains: info.trains, books,
+        fill: tr ? KIND[tr.kind].c : 'transparent',
+        fillW: tr ? (tr.kind === 'gym' ? Math.max(20, Math.min(100, Math.round(tr.dur / 120 * 100))) + '%' : '100%') : '0%',
+        track: today ? '#2B2418' : '#23252A',
+        mTrack: tr ? '#23252A' : 'transparent',
+        inits: books.map(b => ({ l: b.who.charAt(0), c: other ? '#4A4D55' : b.c })),
+        border: isSel ? '2px solid #FFB23F' : (today ? '1px solid #FFB23F' : '1px solid transparent'),
+        bg: isSel ? '#23252A' : (other ? 'transparent' : '#1A1B1E'),
+        labelColor: today ? '#FFB23F' : '#8F8A80',
+        numColor: other ? '#4A4D55' : '#EDE7DB',
+        // первое касание — кратко внизу, второе по тому же дню — открыть тренировку целиком
+        pick: () => this.setState(isSel && tr ? { open: key } : { sel: key, open: null }),
+      };
+    };
+
+    const wStart = addDays(monday(TODAY), 7 * wOff);
+    const week = Array.from({ length: 7 }, (_, i) => cell(addDays(wStart, i), false));
+    const first = new Date(2026, 9 + mOff, 1);
+    const last = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+    const gStart = monday(first);
+    const gDays = Math.round((addDays(last, 6 - ((last.getDay() + 6) % 7)) - gStart) / 86400000) + 1;
+    const month = Array.from({ length: gDays }, (_, i) => cell(addDays(gStart, i), true, first.getMonth()));
+
+    const isWeek = view === 'week';
+    const pool = isWeek ? week : month.filter(c => !c.other);
+    const selCell = pool.find(c => c.isSel) || pool.find(c => c.key === todayKey) || pool[0];
+    const past = selCell.key < todayKey;
+    const sel = {
+      title: selCell.title,
+      items: selCell.trains.map(t => ({ c: KIND[t.kind].c, name: KIND[t.kind].name + (t.title ? ' · ' + t.title : ''), meta: meta(t) })),
+      books: selCell.books,
+      empty: selCell.trains.length === 0 && selCell.books.length === 0,
+      emptyText: past ? 'Тренировки не было' : (selCell.key === todayKey ? 'Пока ничего' : 'Ничего не запланировано'),
+      canBook: !past,
+      canOpen: selCell.trains.length > 0,
+      openIt: () => this.setState({ sel: selCell.key, open: selCell.key }),
+    };
+
+    const oTr = s.open && DATA[s.open] ? DATA[s.open].trains[0] : null;
+    const close = () => this.setState({ open: null });
+    let open = { show: false, c: 'transparent', title: '', meta: '', ex: [], close };
+    if (oTr) {
+      const p = s.open.split('-').map(Number);
+      open = {
+        show: true, c: KIND[oTr.kind].c, close,
+        title: KIND[oTr.kind].name + (oTr.title ? ' · ' + oTr.title : ''),
+        meta: dm(new Date(p[0], p[1] - 1, p[2])) + (oTr.kind === 'gym' ? ' · ' + fmtDur(oTr.dur) + ' · ' + oTr.sets + ' подходов' : ''),
+        ex: oTr.kind === 'gym' ? oTr.ex.map(e => ({ name: e[0], val: e[1] })) : [{ name: oTr.note, val: '' }],
+      };
+    }
+
+    const pickFor = (keys) => keys.indexOf(todayKey) >= 0 ? todayKey : keys[0];
+    const go = (dir) => {
+      if (isWeek) {
+        const ws = addDays(monday(TODAY), 7 * (wOff + dir));
+        const keys = Array.from({ length: 7 }, (_, i) => iso(addDays(ws, i)));
+        this.setState({ wOff: wOff + dir, sel: pickFor(keys), open: null });
+      } else {
+        const f = new Date(2026, 9 + mOff + dir, 1);
+        const n = new Date(f.getFullYear(), f.getMonth() + 1, 0).getDate();
+        const keys = Array.from({ length: n }, (_, i) => iso(new Date(f.getFullYear(), f.getMonth(), i + 1)));
+        this.setState({ mOff: mOff + dir, sel: pickFor(keys), open: null });
+      }
+    };
+    const weekName = wOff === 0 ? 'Эта неделя' : (wOff === -1 ? 'Прошлая неделя' : (wOff === 1 ? 'Следующая неделя' : 'Неделя'));
+
+    const streak = 4, best = 6;
+    const curKeys = Array.from({ length: 7 }, (_, i) => iso(addDays(monday(TODAY), i))).filter(k => k <= todayKey);
+    const done = curKeys.filter(k => DATA[k] && DATA[k].trains.some(t => t.kind !== 'other')).length;
+    const goalSegs = Array.from({ length: goal }, (_, i) => ({ color: i < done ? '#FFB23F' : '#2B2418' }));
+    const left = Math.max(goal - done, 0);
+    const progressText = left === 0
+      ? 'Цель недели выполнена — серия продолжится'
+      : (left === 1 ? `Ещё 1 тренировка сегодня — и будет ${streak + 1} недель` : `Ещё ${left} до конца недели — иначе серия прервётся`);
+    const tab = s.tab ?? 0;
+    const navItem = i => ({ fg: i === tab ? '#FFB23F' : '#8F8A80', cur: i === tab ? 'page' : 'false', pick: () => this.setState({ tab: i }) });
+    return {
+      n0: navItem(0), n1: navItem(1), n2: navItem(2), n3: navItem(3),
+      weeksWord: (streak % 10 === 1 && streak % 100 !== 11) ? 'неделя' : (streak % 10 >= 2 && streak % 10 <= 4 && (streak % 100 < 12 || streak % 100 > 14)) ? 'недели' : 'недель',
+      week, month, sel, open, goal, done, goalSegs, editing, progressText, left, streak, best,
+      leftColor: left === 0 ? '#5BE38A' : '#FFB23F',
+      leftGhost: left === 0 ? '#15241B' : '#2B2418',
+      leftLabel: left === 0 ? 'цель выполнена' : (TODAY.getDay() === 0 ? 'осталось сегодня' : 'осталось на неделе'),
+      isWeek, isMonth: !isWeek,
+      rangeTitle: isWeek ? weekName : MON_NOM[first.getMonth()] + ' ' + first.getFullYear(),
+      rangeSub: isWeek ? dm(wStart) + ' — ' + dm(addDays(wStart, 6)) : (mOff === 0 ? 'этот месяц' : (mOff < 0 ? 'прошлое' : 'вперёд')),
+      prevLabel: isWeek ? 'Прошлая неделя' : 'Прошлый месяц',
+      nextLabel: isWeek ? 'Следующая неделя' : 'Следующий месяц',
+      prev: () => go(-1), next: () => go(1),
+      weekBg: isWeek ? '#23252A' : '#1A1B1E', weekFg: isWeek ? '#FFB23F' : '#8F8A80',
+      monthBg: isWeek ? '#1A1B1E' : '#23252A', monthFg: isWeek ? '#8F8A80' : '#FFB23F',
+      showWeek: () => this.setState({ view: 'week', wOff: 0, sel: todayKey, open: null }),
+      showMonth: () => this.setState({ view: 'month', mOff: 0, sel: todayKey, open: null }),
+      progressColor: left === 0 ? '#5BE38A' : '#EDE7DB',
+      progressGhost: left === 0 ? '#15241B' : '#24262B',
+      toggleEdit: () => this.setState({ editing: !editing }),
+      inc: () => this.setState({ goal: Math.min(goal + 1, 7) }),
+      dec: () => this.setState({ goal: Math.max(goal - 1, 1) }),
+    };
+  }
+}
+</script>
+</body>
+</html>

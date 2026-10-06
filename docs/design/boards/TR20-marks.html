@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Табло — пометки</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tektur:wght@400;600;700&amp;display=swap">
+<style>
+@font-face{font-family:'DSEG7';src:url(../../../webapp/src/assets/fonts/DSEG7Classic-Bold.woff2) format('woff2');font-weight:700;font-style:normal;size-adjust:74%}
+body{margin:0}
+button{cursor:pointer;font-family:'Tektur',sans-serif}
+.n{font-family:'DSEG7','Tektur',sans-serif;font-weight:700;line-height:1}
+.n104{font-size:104px}.n32{font-size:32px}.n24{font-size:24px}
+.h1{font-size:24px;font-weight:700;line-height:1.15}.h2{font-size:18px;font-weight:700;line-height:1.2}
+.b{font-size:15px;line-height:1.35}.bs{font-size:15px;font-weight:600;line-height:1.3}
+.s{font-size:12px;line-height:1.35;color:#8F8A80}.l{font-size:12px;font-weight:600;color:#8F8A80}
+.tn{font-variant-numeric:tabular-nums}
+.ln{flex:1;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:15px;padding:10px 0}
+.ln span:last-child{font-variant-numeric:tabular-nums}
+.mk{height:64px;padding:0 8px;border:none;background:#1A1B1E;color:#8F8A80;font-size:15px;font-weight:600;line-height:1.2}
+.mk[aria-pressed="true"]{background:#23252A;color:#FFB23F;box-shadow:inset 0 -3px 0 #FFB23F}
+.c4{clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px)}.c6{clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px)}
+.ib{display:flex;align-items:center;justify-content:center;width:44px;height:44px;padding:0;border:none;background:transparent;color:#8F8A80}
+.lc,.lc button,.lc label{text-transform:lowercase}
+.nav button{padding:0}
+</style>
+</helmet>
+<div class="lc" style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #050506; color: #EDE7DB; font-family: 'Tektur', system-ui, sans-serif;">
+  <section role="dialog" aria-label="Пометки" style="position: absolute; left: 0; right: 0; bottom: 0; top: 64px; clip-path: polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px); background: #111214; display: flex; flex-direction: column; padding: 10px 16px 16px; box-sizing: border-box; gap: 12px;">
+    <span aria-hidden="true" style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #3A3D44;"></span>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;"><div><div class="h1">Пометки</div><div class="s" style="margin-top: 4px;">Румынская тяга · подход 3</div></div><button type="button" class="ib c4" aria-label="Закрыть" style="background: #1A1B1E;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="4.50,4.50 4.50,6.62 8.78,10.90 10.90,10.90 10.90,8.78 6.62,4.50"></polygon><polygon points="13.10,13.10 13.10,15.22 17.38,19.50 19.50,19.50 19.50,17.38 15.22,13.10"></polygon><polygon points="19.50,4.50 17.38,4.50 13.10,8.78 13.10,10.90 15.22,10.90 19.50,6.62"></polygon><polygon points="10.90,13.10 8.78,13.10 4.50,17.38 4.50,19.50 6.62,19.50 10.90,15.22"></polygon></svg></button></div>
+    <span class="l">Этот подход</span>
+    <button type="button" class="mk c4" aria-pressed="false">Разминка</button>
+    <span class="l">Упражнение</span>
+    <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;"><button type="button" class="mk c4" aria-pressed="false">Легко</button><button type="button" class="mk c4" aria-pressed="true">Отказ с первого</button><button type="button" class="mk c4" aria-pressed="false">С помощью</button></div>
+    <label for="mk-note" class="l">Заметка</label>
+    <textarea id="mk-note" style="flex: 1; min-height: 0; box-sizing: border-box; width: 100%; padding: 14px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); border: 1px solid #FFB23F; background: #0B0C0D; color: #EDE7DB; font-family: 'Tektur', sans-serif; font-size: 16px; line-height: 1.45; resize: none;">На последнем подходе тянуло поясницу</textarea>
+    <button type="button" class="h1 c6" style="height: 72px; border: none; background: #FFB23F; color: #111214;">Сохранить</button>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

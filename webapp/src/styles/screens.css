@@ -1,0 +1,212 @@
+/* «Табло»: statistics (TR14, CL10), weight (TR15, CL11), the trainer (TR16–TR18) and booking (CL12). */
+
+/* A tab fills the screen above the menu; its last block takes what is left. */
+.sv, .wv, .tt, .cc, .bk {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: calc(100dvh - 32px - var(--nav-h) - 32px - env(safe-area-inset-bottom));
+}
+
+/* ── Lights ───────────────────────────────────────────────── */
+.led { display: block; }
+.led__label { fill: var(--hint); font-family: var(--font); font-size: 12px; }
+
+/* ── Statistics ───────────────────────────────────────────── */
+.sv-top {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  background: var(--view);
+}
+.sv-best { display: flex; align-items: flex-end; gap: 12px; }
+/* the record as big as fits next to «+10 за месяц»: a cell is about 0.53 em */
+.sv-best .n104 { font-size: min(104px, calc((100cqw - 110px) / (var(--cells, 3) * 0.53))); }
+.sv-best__side { display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; white-space: nowrap; }
+.sv-recs { flex: 1; display: flex; flex-direction: column; }
+.sv-rec {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.sv-rec--head { flex: none; min-height: 0; padding-bottom: 6px; cursor: default; }
+.sv-rec--head :last-child { text-align: right; }
+.sv-rec[aria-pressed="true"] { color: var(--accent); }
+.sv-rec .n { text-align: right; }
+.sv-rec__name { min-width: 0; }
+.sv-compare { min-height: 48px; clip-path: var(--cut4); }
+
+/* ── Weight ───────────────────────────────────────────────── */
+.wv-top {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--view);
+}
+.wv-now { display: flex; align-items: flex-end; gap: 10px; }
+.wv-now .t-s { padding-bottom: 6px; }
+.wv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.wv-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.wv-none { color: var(--hint); }
+.wv-change { display: inline-flex; align-items: flex-end; }
+/* DSEG has no «+»: Tektur draws it */
+.wv-change > i, .tc-plus {
+  font-family: var(--font);
+  font-style: normal;
+  font-weight: 700;
+  line-height: 0.74;
+}
+.wv-change > i { font-size: 64px; }
+.wv-hist { flex: 1; display: flex; flex-direction: column; }
+.wv-hist > .t-l { margin-bottom: 4px; }
+.wv-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+.wv-input { font-size: 24px; }
+
+/* ── The trainer: clients ─────────────────────────────────── */
+.tc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--view);
+}
+.tc-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.tc-name svg { color: var(--hint); }
+.tc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.tc-stat { display: flex; flex-direction: column; gap: 4px; }
+.tc-plus { font-size: 32px; }
+.tc-goal { display: flex; align-items: center; gap: 8px; padding-top: 10px; }
+.tc-goal__text { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.tc-goal__n { min-width: 22px; text-align: center; }
+
+/* ── The trainer: a client's card ─────────────────────────── */
+.cc-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 8px;
+  padding: 16px;
+  background: var(--view);
+}
+.cc-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.cc-list { display: flex; flex-direction: column; gap: 6px; }
+.cc-list:first-of-type { flex: 1; }
+.cc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 4px 0 12px;
+  border: none;
+  background: var(--press);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.cc-row svg { color: var(--hint); flex-shrink: 0; }
+.cc-row--view { background: var(--view); cursor: default; }
+.cc-row__at { min-width: 76px; }
+.cc-row__what { flex: 1; min-width: 0; }
+.cc-go { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.cc-go .t-second { min-height: 56px; gap: 8px; }
+
+/* ── Days in a row: the trainer's schedule and booking ────── */
+.ds {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 5 * 6px) / 6);
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ds::-webkit-scrollbar { display: none; }
+.ds-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 88px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: var(--press);
+  color: var(--text);
+  cursor: pointer;
+}
+.ds-day.is-selected { border: 2px solid var(--accent); background: var(--selected); color: var(--accent); }
+.ds-day.is-selected .ds-wd { color: var(--accent); }
+.ds-letters { display: flex; gap: 4px; height: 12px; font-size: 12px; font-weight: 700; line-height: 1; color: var(--text); }
+
+/* ── Hours of a day ───────────────────────────────────────── */
+.sc { display: flex; flex-direction: column; gap: 14px; flex: 1; }
+.sc-day { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.sc-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(64px, 1fr);
+  gap: 6px;
+}
+.sc-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 64px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: var(--press);
+  color: var(--text);
+  cursor: pointer;
+}
+.sc-slot.is-booked { background: var(--view); }
+.sc-slot:disabled { cursor: default; }
+.sc-slot.is-busy, .sc .sc-slot:disabled:not(.is-booked) { color: var(--dim); text-decoration: line-through; }
+.sc-slot.is-mine { background: var(--done); color: var(--green); }
+.sc-slot[aria-pressed="true"] { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+
+/* ── Booking ──────────────────────────────────────────────── */
+.bk .sc-day { flex: 1; }
+.bk-mine { display: flex; flex-direction: column; gap: 8px; }
+.bk-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 0 0 12px; background: var(--view); }
+.bk-row .t-bs { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bk-row .t-lk { padding: 0 14px; }

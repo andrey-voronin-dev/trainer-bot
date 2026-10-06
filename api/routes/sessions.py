@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.db import live
 from bot.db.models import User
-from bot.db.queries import count_recent_sessions, delete_session, get_recent_sessions, load_session
+from bot.db.queries import count_recent_sessions, delete_session, get_recent_sessions, load_session, sessions_between
 from api.auth import get_current_user
 from api.deps import get_db_session
 from api.participants import resolve_participants
@@ -43,6 +43,22 @@ async def list_sessions(
         sessions=[session_schema(s) for s in sessions],
         has_more=has_more,
     )
+
+
+MAX_RANGE_DAYS = 62  # a month view with the days of its first and last weeks
+
+
+@router.get("/sessions/range", response_model=list[WorkoutSessionSchema])
+async def list_sessions_range(
+    start: dtdate,
+    end: dtdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db_session),
+) -> list[WorkoutSessionSchema]:
+    """Finished workouts on Moscow days start..end inclusive, oldest first: the home calendar."""
+    if end < start or (end - start).days >= MAX_RANGE_DAYS:
+        raise HTTPException(status_code=422, detail=f"start..end must be 1 to {MAX_RANGE_DAYS} days")
+    return [session_schema(ws) for ws in await sessions_between(db, current_user.id, start, end)]
 
 
 @router.post("/sessions/note", response_model=list[WorkoutSessionSchema], status_code=201)

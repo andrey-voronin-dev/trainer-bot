@@ -90,10 +90,11 @@ async def book_slot(
 
 @router.get("/bookings/my", response_model=list[BookingSchema])
 async def my_bookings(
+    include_past: bool = False,  # the home calendar shows past bookings too
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> list[BookingSchema]:
-    bookings = await get_user_bookings(db, current_user.id)
+    bookings = await get_user_bookings(db, current_user.id, include_past=include_past)
     return [BookingSchema.model_validate(b) for b in bookings]
 
 

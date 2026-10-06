@@ -22,6 +22,9 @@ function mockAthlete(extra: Record<string, unknown> = {}) {
     '/api/plans': [{ id: 3, user_id: 1, name: 'Ноги', created_at: '2026-09-01T00:00:00', exercises: ['Присед'], last_done: null }],
     '/api/templates': [{ id: 3, user_id: 1, name: 'Ноги', created_at: '2026-09-01T00:00:00', exercises: [] }],
     '/api/bodyweight/5': null,
+    '/api/goal': { goal: 3, done: 1, streak: 2, best: 5, week_start: '2026-09-28' },
+    '/api/sessions/range': [],
+    '/api/exercises': { format: 'trena-exercises', version: 1, groups: [], exercises: [] },
     ...extra,
   })
 }
@@ -33,6 +36,7 @@ describe('Home deletions ask first', () => {
     const fetchMock = mockAthlete()
     render(<Home />)
     fireEvent.click(await screen.findByRole('button', { name: 'вес' }))
+    fireEvent.click(await screen.findByRole('button', { name: /70\.5/ }))  // the entry in «История»
     const removeWeight = await screen.findByRole('button', { name: 'Удалить замер' })
 
     const confirm = answerConfirm(false)
@@ -50,7 +54,7 @@ describe('Home: workout in progress', () => {
   it('has no panel of templates or plans: plans live in «С чего начать» only', async () => {
     const fetchMock = mockAthlete()
     render(<Home />)
-    await screen.findByRole('button', { name: /Начать тренировку/ })
+    await screen.findByRole('button', { name: 'Начать' })
 
     expect(screen.queryByText(/шаблон/i)).toBeNull()
     expect(screen.queryByText('Ноги')).toBeNull()
@@ -59,20 +63,20 @@ describe('Home: workout in progress', () => {
     expect(requests(fetchMock).filter(r => r.includes('/api/templates') || r.includes('/api/plans'))).toEqual([])
   })
 
-  it('offers «Начать тренировку» when nothing is running; the next plan is chosen there', async () => {
+  it('offers «Начать» when nothing is running; the next plan is chosen there', async () => {
     mockAthlete()
     render(<Home />)
-    fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Дальше' }))  // «Силовая» is chosen by default
-    const next = await screen.findByRole('button', { name: /Ноги/ })
-    expect(next.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(await screen.findByRole('button', { name: 'Начать' }))
+    // one screen: «Силовая» is chosen by default, and so is the next plan
+    expect(await screen.findByLabelText('Выбрано: Ноги')).toBeTruthy()
+    expect(screen.getByRole('radio', { name: 'Силовая' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getByRole('button', { name: 'Начать' })).toBeTruthy()
   })
 
   it('boxing is a kind inside «Начать», no separate button', async () => {
     mockAthlete()
     render(<Home />)
-    fireEvent.click(await screen.findByRole('button', { name: /Начать тренировку/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Начать' }))
     fireEvent.click(await screen.findByRole('radio', { name: 'Бокс' }))
     expect(screen.queryByRole('button', { name: /Записать бокс/ })).toBeNull()
     expect(screen.getByLabelText('Что делали')).toBeTruthy()
@@ -90,8 +94,8 @@ describe('Home: workout in progress', () => {
       '/api/exercises': { format: 'trena-exercises', version: 1, groups: [], exercises: [] },
     })
     render(<Home />)
-    fireEvent.click(await screen.findByRole('button', { name: /Продолжить \(начата 18:32\)/ }))
-    const squat = await screen.findByRole('button', { name: /^Присед/ })
-    expect(squat.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(await screen.findByRole('button', { name: 'Продолжить, начата 18:32' }))
+    expect(await screen.findByRole('button', { name: /^Записать подход/ })).toBeTruthy()
+    expect(document.querySelector('.lb-ex')!.textContent).toBe('Присед')
   })
 })

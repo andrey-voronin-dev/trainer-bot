@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from bot.db.models import MAX_WEEKLY_GOAL
+
 
 class WorkoutSetSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -87,7 +89,9 @@ class SessionsListResponse(BaseModel):
 
 class ExercisePRSchema(BaseModel):
     name: str
-    max_weight: float
+    max_weight: float  # the heaviest working set, full weight
+    reps: int = 0  # of that set
+    last_done: str | None = None  # Moscow date the exercise was last done
 
 
 class ExerciseProgressPoint(BaseModel):
@@ -132,6 +136,7 @@ class MeResponse(BaseModel):
     created_at: datetime
     is_admin: bool
     favorite_exercises: list[str] = []
+    trainer_name: str | None = None  # whom bookings are with: «Запись к …», the letter under a day
 
 
 class UpdateFavoritesRequest(BaseModel):
@@ -140,10 +145,44 @@ class UpdateFavoritesRequest(BaseModel):
 
 # --- Admin schemas ---
 
+class GoalSchema(BaseModel):
+    """The weekly goal and the streak (bot/db/goal.py)."""
+    goal: int
+    done: int  # training days this week so far
+    streak: int  # weeks in a row that reached the goal
+    best: int
+    week_start: str  # YYYY-MM-DD, Monday in Moscow
+
+
+class GoalUpdateRequest(BaseModel):
+    goal: int = Field(ge=1, le=MAX_WEEKLY_GOAL)
+
+
+class ClientLastWorkout(BaseModel):
+    date: str  # Moscow date
+    kind: str
+    notes: str | None
+    exercises: list[str]  # in their order; the app names the workout by their groups
+
+
+class ClientOverviewSchema(BaseModel):
+    """A client at a glance for the trainer (TR16, TR18); weight per bot/db/overview.py."""
+    id: int
+    first_name: str
+    username: str | None
+    weight_kg: float | None = None  # the last entry
+    weight_date: str | None = None  # its Moscow date
+    weight_avg7: float | None = None  # the mean of the last 7 days
+    weight_week: float | None = None  # that mean against the one a week earlier
+    last_workout: ClientLastWorkout | None = None
+    goal: GoalSchema
+
+
 class AdminUserSchema(BaseModel):
     id: int
     first_name: str
     username: str | None
+    last_done: str | None = None  # Moscow date (YYYY-MM-DD) of the last finished workout, any kind
 
 
 class AdminBookingSlot(BaseModel):
@@ -322,6 +361,14 @@ class LastSet(BaseModel):
 class LastSets(BaseModel):
     date: str  # Moscow date of that session, YYYY-MM-DD
     sets: list[LastSet]
+
+
+class LastTop(BaseModel):
+    """The heaviest set of the last workout with this exercise (full weight, both sides)."""
+    exercise: str
+    date: str  # Moscow date, YYYY-MM-DD
+    weight_kg: float
+    reps: int
 
 
 class LiveSet(BaseModel):

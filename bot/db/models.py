@@ -10,6 +10,9 @@ class Base(DeclarativeBase):
 
 KIND_STRENGTH = "strength"
 NOTE_KINDS = ("boxing", "other")  # workouts recorded as a note, without sets
+GOAL_KINDS = (KIND_STRENGTH, "boxing")  # what counts towards the weekly goal; «другое» does not
+DEFAULT_WEEKLY_GOAL = 3
+MAX_WEEKLY_GOAL = 7
 
 
 class User(Base):
@@ -20,6 +23,9 @@ class User(Base):
     first_name: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     favorite_exercises: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+    # Training days a week the person aims for (strength and boxing count); the streak is the
+    # weeks in a row that reached it. Set by the person or by the trainer.
+    weekly_goal: Mapped[int] = mapped_column(Integer, default=DEFAULT_WEEKLY_GOAL, server_default=str(DEFAULT_WEEKLY_GOAL))
 
     sessions: Mapped[list["WorkoutSession"]] = relationship(back_populates="user")
     bodyweight_entries: Mapped[list["BodyWeightEntry"]] = relationship(back_populates="user")

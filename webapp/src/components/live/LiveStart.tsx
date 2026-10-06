@@ -1,13 +1,17 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api } from '../../api/client'
 import type {
-  ExerciseDictionary, LiveWorkout, Plan, SessionsListResponse, WorkoutKind, WorkoutSession,
+  AdminBookingSlot, ExerciseDictionary, LiveWorkout, Plan, SessionsListResponse, WorkoutKind, WorkoutSession,
 } from '../../api/types'
+import { toneOf, type PersonTone } from '../../lib/people'
+import { nameByGroups } from '../../lib/workouts'
+import { plural } from '../../lib/plural'
 import { tg } from '../../lib/telegram'
-import { dayMonth, mskShortDate } from '../../lib/time'
-import { BackIcon, PlusIcon } from '../Icons'
-import { personColor } from './LiveWorkout'
-import ParticipantChips, { toggleParticipant, useOtherPeople } from './Participants'
+import { dayMonth, daysBetween, mskDate, utc } from '../../lib/time'
+import Digits from '../Digits'
+import { ChevronIcon, CloseIcon, PlusIcon } from '../Icons'
+import ClientSheet from './ClientSheet'
+import { useOtherPeople } from './Participants'
 import PlanEditor from './PlanEditor'
 
 interface Props {
@@ -20,7 +24,6 @@ interface Props {
 }
 
 type Source = { plan_id: number } | { session_id: number } | null
-type Step = 'who' | 'kind' | 'source'
 
 /** What one participant starts from: their plans in the order of their queue, their last
  *  strength workouts, what is chosen and whether «Показать все» is open. */
@@ -47,31 +50,40 @@ const KINDS: { kind: WorkoutKind; label: string }[] = [
 const sameSource = (a: Source, b: Source) =>
   a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b))
 
-const planCaption = (plan: Plan) =>
-  `${plan.exercises.length} упр. · ${plan.last_done ? `последний раз ${dayMonth(plan.last_done)}` : 'ещё не делал'}`
+const exercisesCount = (n: number) => `${n} ${plural(n, ['упражнение', 'упражнения', 'упражнений'])}`
+const daysAgoCaption = (days: number) => (days === 0 ? 'сегодня' : plural(days, ['день назад', 'дня назад', 'дней назад']))
 
 const sessionName = (s: WorkoutSession) =>
   s.notes || s.exercises.map(e => e.exercise).slice(0, 3).join(', ') || 'Тренировка'
 
-/** «Руки + пресс»: the groups of the exercises from the dictionary, in their order. */
-export function nameByGroups(exercises: string[], dictionary: ExerciseDictionary | null): string {
-  const groups: string[] = []
-  for (const name of exercises) {
-    const group = dictionary?.exercises.find(d => d.name === name)?.group
-    if (group && !groups.includes(group)) groups.push(group)
-  }
-  const text = groups.join(' + ')
-  return text ? text[0].toUpperCase() + text.slice(1) : ''
+/** Today's booking closest ahead (or the one going on now): the default client of the trainer. */
+function nearestBooked(booked: AdminBookingSlot[], now = Date.now()): AdminBookingSlot | undefined {
+  return booked.find(b => utc(b.slot_time).getTime() + 60 * 60_000 > now)
 }
 
-/** Start of a workout: 1. who trains (other people only for the trainer); 2. what kind —
- *  boxing or other is a text saved at once, strength goes on to 3. «С чего начать»: for
- *  each participant their next plan is chosen already; «Показать все» opens their other
- *  plans and last workouts; «Начать» starts everyone from what is chosen for them. */
+/** The number of a source on its card: days since it was done, or an unlit «88» (never done,
+ *  from scratch). It takes all the room the card leaves (container queries). */
+function DaysNumber({ days, tone, className = '' }: { days: number | null; tone: PersonTone; className?: string }) {
+  const text = days === null ? '' : String(days)
+  const cells = Math.max(2, text.length)
+  return (
+    <span className={`st-num ${className}`} style={{ '--g': tone.ghost, color: tone.color, '--cells': cells } as CSSProperties}>
+      <Digits value={text} cells={cells} className="st-fit" label={days === null ? 'ещё не делал' : `${days}`} />
+    </span>
+  )
+}
+
+/** New workout on one screen (TR02–TR06, CL02–CL04): who trains (the trainer only), what kind,
+ *  and for strength what each participant starts from — their next plan is chosen already,
+ *  «Показать все» opens the other plans, «Прошедшие» and «С нуля». Boxing and other are a text
+ *  saved at once. «Начать» floats over the content. */
 export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClose }: Props) {
-  const [step, setStep] = useState<Step>(isTrainer ? 'who' : 'kind')
   const people = useOtherPeople(isTrainer, me.id)
-  const [chosen, setChosen] = useState<number[]>([me.id])
+  const [meOn, setMeOn] = useState(true)
+  const [client, setClient] = useState<number | null>(null)
+  const clientTouched = useRef(false)
+  const [booked, setBooked] = useState<AdminBookingSlot[]>([])
+  const [picking, setPicking] = useState(false)
   const [kind, setKind] = useState<WorkoutKind>('strength')
   const [notes, setNotes] = useState('')
   const [starts, setStarts] = useState<Record<number, PersonStart>>({})
@@ -80,8 +92,10 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const chosen = [...(meOn ? [me.id] : []), ...(client !== null ? [client] : [])]
   const many = chosen.length > 1
-  const nameOf = (id: number) => (id === me.id ? 'Я' : people.find(p => p.id === id)?.first_name ?? `id ${id}`)
+  const today = mskDate()
+  const nameOf = (id: number) => (id === me.id ? 'Я' : people.find(p => p.id === id)?.first_name ?? '')
   const plansUrl = (id: number) => (id === me.id ? '/api/plans' : `/api/plans?user_id=${id}`)
 
   async function loadPlans(id: number): Promise<Plan[]> {
@@ -89,8 +103,20 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
   }
 
   useEffect(() => {
-    if (step !== 'source') return
-    if (!dictionary) api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
+    api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
+    if (!isTrainer) return
+    const utcToday = new Date().toISOString().slice(0, 10)
+    api.get<AdminBookingSlot[]>(`/api/admin/bookings?date=${utcToday}`)
+      .then(list => {
+        const todays = (Array.isArray(list) ? list : []).filter(b => mskDate(b.slot_time) === today && b.user_id !== me.id)
+        setBooked(todays)
+        const next = nearestBooked(todays)
+        if (next && !clientTouched.current) setClient(next.user_id)
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
     for (const id of chosen.filter(id => !starts[id])) {
       setStarts(prev => ({ ...prev, [id]: { plans: null, past: [], source: null, open: false } }))
       const pastUrl = id === me.id
@@ -101,16 +127,19 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
         api.get<SessionsListResponse>(pastUrl).catch(() => ({ sessions: [], has_more: false })),
       ]).then(([plans, data]) => {
         const past = data.sessions.filter(s => (s.kind ?? 'strength') === 'strength').slice(0, LAST_SESSIONS)
-        // The next plan is chosen already; without plans — «С нуля», with the last workouts in view.
-        setStarts(prev => ({
-          ...prev, [id]: { plans, past, source: plans[0] ? { plan_id: plans[0].id } : null, open: plans.length === 0 },
-        }))
+        // The next plan is chosen already; without plans — «С нуля».
+        setStarts(prev => ({ ...prev, [id]: { plans, past, source: plans[0] ? { plan_id: plans[0].id } : null, open: false } }))
       })
     }
-  }, [step])
+  }, [chosen.join(',')])
 
   function update(id: number, change: (p: PersonStart) => PersonStart) {
     setStarts(prev => (prev[id] ? { ...prev, [id]: change(prev[id]) } : prev))
+  }
+
+  function choose(id: number, source: Source) {
+    tg?.HapticFeedback?.selectionChanged()
+    update(id, p => ({ ...p, source, open: false }))
   }
 
   /** After a plan was saved or deleted: the queue again; what was chosen stays unless it is gone. */
@@ -118,7 +147,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
     const plans = await loadPlans(id)
     update(id, p => {
       const gone = p.source && 'plan_id' in p.source && !plans.some(x => x.id === (p.source as { plan_id: number }).plan_id)
-      return { ...p, plans, source: gone ? (plans[0] ? { plan_id: plans[0].id } : null) : p.source, open: p.open || plans.length === 0 }
+      return { ...p, plans, source: gone ? (plans[0] ? { plan_id: plans[0].id } : null) : p.source }
     })
   }
 
@@ -144,6 +173,18 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
     await reloadPlans(id)
   }
 
+  function toggleMe() {
+    if (meOn && client === null) return  // somebody has to train
+    setMeOn(on => !on)
+  }
+
+  function pickClient(id: number | null) {
+    clientTouched.current = true
+    setPicking(false)
+    if (id === null && !meOn) setMeOn(true)
+    setClient(id)
+  }
+
   async function start() {
     setBusy(true)
     setError('')
@@ -155,7 +196,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
       if (message.startsWith('409')) {
         const running = await api.get<LiveWorkout | null>('/api/live').catch(() => null)
         if (running) { onStarted(running); return }
-        setError('У кого-то из участников уже идёт незавершённая тренировка.')
+        setError('У кого-то из участников уже идёт незавершённая тренировка')
       } else {
         setError(message)
       }
@@ -176,155 +217,216 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
     }
   }
 
-  function back() {
-    if (step === 'source') setStep('kind')
-    else if (step === 'kind' && isTrainer) setStep('who')
-    else onClose()
+  // ── A participant's «С чего начать» ─────────────────────────────────
+
+  function planDays(plan: Plan): number | null {
+    return plan.last_done ? daysBetween(plan.last_done, today) : null
   }
 
-  const loading = chosen.some(id => !starts[id] || starts[id].plans === null)
+  function saveAsPlan(id: number, s: WorkoutSession) {
+    const exercises = s.exercises.map(e => e.exercise)
+    setEditing({
+      kind: 'new', userId: id, title: 'Сохранить как план',
+      name: nameByGroups(exercises, dictionary) || sessionName(s), exercises,
+    })
+  }
 
-  function option(id: number, source: Source, label: React.ReactNode, extra?: { cls?: string }) {
-    const on = sameSource(starts[id]?.source ?? null, source)
+  /** The chosen source, big: «следующий по очереди» when it is the head of the queue. */
+  function chosenCard(id: number, person: PersonStart, tone: PersonTone) {
+    const source = person.source
+    const plans = person.plans ?? []
+    const plan = source && 'plan_id' in source ? plans.find(p => p.id === source.plan_id) : undefined
+    const past = source && 'session_id' in source ? person.past.find(s => s.id === source.session_id) : undefined
+    const label = plan
+      ? (plan.id === plans[0]?.id ? 'следующий по очереди' : 'план')
+      : past ? 'как в прошлый раз' : plans.length === 0 ? 'планов пока нет' : 'без плана'
+    const title = plan?.name ?? (past ? sessionName(past) : 'С нуля')
+    const exercises = plan?.exercises ?? past?.exercises.map(e => e.exercise) ?? []
+    const days = plan ? planDays(plan) : past ? daysBetween(mskDate(past.started_at), today) : null
+    const caption = plan ? (days === null ? 'ещё не делал' : daysAgoCaption(days)) : past ? daysAgoCaption(days ?? 0) : ''
+    const action = plan ? (
+      <button type="button" className="t-lk" style={{ color: tone.color }} onClick={() => setEditing({ kind: 'edit', userId: id, plan })}>
+        Изменить
+      </button>
+    ) : past ? (
+      <button type="button" className="t-lk" style={{ color: tone.color }} onClick={() => saveAsPlan(id, past)}>
+        Сохранить как план
+      </button>
+    ) : null
+    // whose block it is: always when two train, and when the trainer logs only a client
+    const who = many || id !== me.id ? `${nameOf(id)} · ` : ''
+    const subtitle = plan || past ? exercisesCount(exercises.length) : 'выберу упражнения сам'
     return (
-      <button
-        type="button"
-        className={`plan-option${on ? ' is-on' : ''}${extra?.cls ? ` ${extra.cls}` : ''}`}
-        aria-pressed={on}
-        onClick={() => update(id, p => ({ ...p, source }))}
-      >
-        <span className="plan-option__dot" aria-hidden="true" />
-        {label}
+      <>
+        <span className="t-l" style={{ color: tone.color }}>{who}{label}</span>
+        <div
+          className={`st-card t-c6 ${many ? 'st-card--short' : 'st-card--tall'}`}
+          style={{ borderColor: tone.color }}
+          aria-label={`Выбрано: ${title}`}
+        >
+          {many ? (
+            <>
+              <span className="st-tx">
+                <span className="st-tx__top">
+                  <span className="t-h1">{title}</span>
+                  <span className="t-s">{subtitle}</span>
+                </span>
+                {action}
+              </span>
+              <span className="st-side">
+                <DaysNumber days={days} tone={tone} />
+                {caption && <span className="t-s" style={{ textAlign: 'right' }}>{caption}</span>}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="st-tx">
+                <span className="t-h1">{title}</span>
+                <span className="st-exl">{plan || past ? exercises.join(' · ') : subtitle}</span>
+              </span>
+              <DaysNumber days={days} tone={tone} className="st-num--tall" />
+              {(action || caption) && (
+                <span className="st-foot">
+                  {action ?? <span />}
+                  {caption && <span className="t-s">{caption}</span>}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      </>
+    )
+  }
+
+  function optionRow(id: number, plan: Plan) {
+    const days = planDays(plan)
+    return (
+      <button key={plan.id} type="button" className="st-opt t-c6" onClick={() => choose(id, { plan_id: plan.id })}>
+        <span style={{ flex: 1, minWidth: 0 }}>
+          <span className="t-bs" style={{ display: 'block' }}>{plan.name}</span>
+          <span className="t-s" style={{ display: 'block' }}>{exercisesCount(plan.exercises.length)}</span>
+        </span>
+        <span className="t-s st-opt__cap">{days === null ? 'ещё не делал' : daysAgoCaption(days)}</span>
+        <Digits value={days === null ? '' : String(days)} cells={2} className="st-rown" label={days === null ? 'ещё не делал' : String(days)} />
       </button>
     )
   }
 
-  function planOption(id: number, plan: Plan, next: boolean, open: boolean) {
-    return (
-      <div key={plan.id} className="plan-line">
-        {option(id, { plan_id: plan.id }, (
-          <span className="plan-option__text">
-            {next && <span className="plan-option__kicker">Следующий по очереди</span>}
-            <span className="plan-option__name">{plan.name}</span>
-            <span className="plan-option__meta">{planCaption(plan)}</span>
-          </span>
-        ), { cls: next ? 'plan-option--next' : undefined })}
-        {open && (
-          <button
-            type="button"
-            className="plan-line__action"
-            aria-label={`Изменить план «${plan.name}»`}
-            onClick={() => setEditing({ kind: 'edit', userId: id, plan })}
-          >Изменить</button>
-        )}
-      </div>
-    )
+  function newPlan(id: number) {
+    setEditing({ kind: 'new', userId: id, title: 'Новый план', name: '', exercises: [] })
   }
 
-  function pastOption(id: number, s: WorkoutSession) {
-    const exercises = s.exercises.map(e => e.exercise)
-    return (
-      <div key={s.id} className="plan-line">
-        {option(id, { session_id: s.id }, (
-          <span className="plan-option__text">
-            <span className="plan-option__date">{mskShortDate(s.started_at)} · {s.exercises.length} упр.</span>
-            <span className="plan-option__name">{sessionName(s)}</span>
-          </span>
-        ))}
-        {exercises.length > 0 && (
-          <button
-            type="button"
-            className="plan-line__action"
-            aria-label={`Сохранить как план: ${mskShortDate(s.started_at)}`}
-            onClick={() => setEditing({
-              kind: 'new', userId: id, title: 'Сохранить как план',
-              name: nameByGroups(exercises, dictionary) || sessionName(s), exercises,
-            })}
-          >Сохранить как план</button>
-        )}
-      </div>
-    )
-  }
-
-  function personBlock(id: number, index: number) {
+  function personBlock(id: number) {
     const person = starts[id]
-    const color = personColor(index)
+    const tone = toneOf(id === me.id)
     if (!person || person.plans === null) {
-      return (
-        <section key={id} className="plan-person" aria-label={`С чего начать: ${nameOf(id)}`}>
-          {many && <h3 className="plan-person__name" style={{ '--person': color } as CSSProperties}>{nameOf(id)}</h3>}
-          <p className="hint">Загружаю…</p>
-        </section>
-      )
+      return <div key={id} className="st-person"><p className="t-s">Загружаю…</p></div>
     }
-    const [next, ...rest] = person.plans
-    const chosenElsewhere = !!person.source && !(next && sameSource(person.source, { plan_id: next.id }))
+    const source = person.source
+    const others = person.plans.filter(p => !sameSource(source, { plan_id: p.id }))
+    const past = person.past.filter(s => !sameSource(source, { session_id: s.id }))
+    const hasMore = others.length > 0 || past.length > 0 || source !== null
     return (
-      <section key={id} className="plan-person" aria-label={`С чего начать: ${nameOf(id)}`}>
-        {many && <h3 className="plan-person__name" style={{ '--person': color } as CSSProperties}>{nameOf(id)}</h3>}
-        {next && planOption(id, next, true, person.open)}
-
-        {!person.open && chosenElsewhere && (() => {
-          // what was picked under «Показать все» stays in view when the list is folded
-          const source = person.source!
-          if ('plan_id' in source) {
-            const plan = rest.find(p => p.id === source.plan_id)
-            return plan ? planOption(id, plan, false, false) : null
-          }
-          const s = person.past.find(x => x.id === source.session_id)
-          return s ? pastOption(id, s) : null
-        })()}
-        {!person.open && !person.source && next && option(id, null, <span className="plan-option__name">С нуля</span>)}
-
-        {person.plans.length > 0 && (
+      <div key={id} className="st-person" role="group" aria-label={`С чего начать: ${nameOf(id)}`}>
+        {chosenCard(id, person, tone)}
+        {person.open && (
+          <div className="st-list">
+            {others.map(plan => optionRow(id, plan))}
+            <button type="button" className="t-lk" onClick={() => newPlan(id)}><PlusIcon size={14} />Новый план</button>
+            {past.length > 0 && <span className="t-l" style={{ marginTop: 4 }}>Прошедшие</span>}
+            {past.map(s => (
+              <div key={s.id} className="st-past t-c4">
+                <button type="button" className="st-past__pick" onClick={() => choose(id, { session_id: s.id })}>
+                  <span className="n n24" style={{ minWidth: 70 }}>{dayMonth(mskDate(s.started_at))}</span>
+                  <span className="t-bs" style={{ flex: 1, minWidth: 0 }}>{sessionName(s)}</span>
+                </button>
+                <button
+                  type="button"
+                  className="t-lk st-past__save"
+                  aria-label={`Сохранить как план: ${dayMonth(mskDate(s.started_at))}`}
+                  onClick={() => saveAsPlan(id, s)}
+                >Сохранить как план</button>
+              </div>
+            ))}
+            {source !== null && (
+              <button type="button" className="st-opt t-c6" style={{ color: 'var(--hint)' }} onClick={() => choose(id, null)}>
+                <span className="t-bs">С нуля — выберу упражнения сам</span>
+              </button>
+            )}
+          </div>
+        )}
+        {hasMore ? (
           <button
             type="button"
-            className="plan-more"
+            className="t-toggle"
             aria-expanded={person.open}
             onClick={() => update(id, p => ({ ...p, open: !p.open }))}
-          >{person.open ? 'Свернуть' : 'Показать все'}</button>
+          ><ChevronIcon open={person.open} size={16} />{person.open ? 'Свернуть' : 'Показать все'}</button>
+        ) : (
+          <button type="button" className="t-toggle" style={{ color: 'var(--accent)' }} onClick={() => newPlan(id)}>
+            <PlusIcon size={14} />Новый план
+          </button>
         )}
+      </div>
+    )
+  }
 
-        {person.open && (
-          <>
-            {rest.map(plan => planOption(id, plan, false, true))}
-            <button
-              type="button"
-              className="plan-new"
-              onClick={() => setEditing({ kind: 'new', userId: id, title: 'Новый план', name: '', exercises: [] })}
-            ><span className="ic"><PlusIcon size={16} />Новый план</span></button>
-
-            <h4 className="live-start__sub">Прошедшие</h4>
-            {person.past.length === 0 && <p className="hint">Завершённых тренировок пока нет</p>}
-            {person.past.map(s => pastOption(id, s))}
-
-            {option(id, null, <span className="plan-option__name">С нуля</span>, { cls: 'plan-option--blank' })}
-          </>
-        )}
-      </section>
+  const loading = chosen.some(id => !starts[id] || starts[id].plans === null)
+  const clientName = client !== null ? nameOf(client) : ''
+  let go: ReactNode
+  if (kind === 'strength') {
+    go = <button type="button" className="t-main" disabled={busy || loading} onClick={start}>{busy ? 'Начинаю…' : 'Начать'}</button>
+  } else {
+    go = (
+      <button type="button" className="t-main" disabled={busy || !notes.trim()} onClick={saveNote}>
+        {busy ? 'Сохраняю…' : kind === 'boxing' ? 'Сохранить бокс' : 'Сохранить'}
+      </button>
     )
   }
 
   return (
-    <div className={`live live--start${step === 'source' ? ' live--start-bar' : ''}`}>
-      <header className="live__top">
-        <button type="button" className="live-icon-btn" aria-label="Назад" onClick={back}><BackIcon /></button>
-        <div className="live__title"><strong>Новая тренировка</strong></div>
-      </header>
+    <div className="t-screen st">
+      <div className="t-scroll">
+        <header className="t-head">
+          <h1 className="t-h1">Новая тренировка</h1>
+          <button type="button" className="t-ib" aria-label="Закрыть" onClick={onClose}><CloseIcon /></button>
+        </header>
 
-      {error && step !== 'source' && <p className="form-error" role="alert">{error}</p>}
+        {isTrainer && (
+          <section className="t-sec">
+            <span className="t-l">Кто тренируется</span>
+            <div className="st-who">
+              <button
+                type="button"
+                className="st-slot t-c4"
+                aria-pressed={meOn}
+                style={meOn ? { background: 'var(--accent)', color: 'var(--on-accent)' } : undefined}
+                onClick={toggleMe}
+              >Я</button>
+              {client !== null ? (
+                <button
+                  type="button"
+                  className="st-slot t-c4"
+                  aria-label={`Клиент: ${clientName} — выбрать другого`}
+                  aria-haspopup="dialog"
+                  style={{ background: 'var(--blue)', color: '#0A1A20' }}
+                  onClick={() => setPicking(true)}
+                >{clientName}<ChevronIcon open={false} /></button>
+              ) : (
+                <button
+                  type="button"
+                  className="st-slot t-c4"
+                  aria-label="Добавить клиента"
+                  aria-haspopup="dialog"
+                  onClick={() => setPicking(true)}
+                ><PlusIcon />клиент</button>
+              )}
+            </div>
+          </section>
+        )}
 
-      {step === 'who' && (
-        <section className="live-start">
-          <h2>Кто тренируется</h2>
-          <ParticipantChips meId={me.id} people={people} chosen={chosen} onToggle={id => setChosen(prev => toggleParticipant(prev, id))} />
-          <button type="button" className="btn btn-primary live-big" onClick={() => setStep('kind')}>Дальше</button>
-        </section>
-      )}
-
-      {step === 'kind' && (
-        <section className="live-start">
-          <h2>Что за тренировка</h2>
+        <section className="t-sec">
+          <span className="t-l">Что за тренировка</span>
           <div className="live-kinds live-kinds--three" role="radiogroup" aria-label="Вид тренировки">
             {KINDS.map(k => (
               <button
@@ -337,43 +439,35 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
               >{k.label}</button>
             ))}
           </div>
-
-          {kind === 'strength' ? (
-            <button type="button" className="btn btn-primary live-big" onClick={() => setStep('source')}>
-              Дальше
-            </button>
-          ) : (
-            <>
-              <label className="live-start__sub" htmlFor="note-workout-text">Что делали</label>
-              <textarea
-                id="note-workout-text"
-                className="form-input live-note-input"
-                placeholder={kind === 'boxing' ? '3 раунда на мешке, 2 раунда спарринг…' : 'Йога 40 минут, бег 5 км…'}
-                value={notes}
-                maxLength={512}
-                rows={5}
-                onChange={e => setNotes(e.target.value)}
-              />
-              <button type="button" className="btn btn-primary live-big" disabled={busy || !notes.trim()} onClick={saveNote}>
-                {busy ? 'Сохраняю…' : 'Сохранить'}
-              </button>
-            </>
-          )}
         </section>
-      )}
 
-      {step === 'source' && (
-        <section className="live-start">
-          <h2>С чего начать</h2>
-          {chosen.map(personBlock)}
+        {kind === 'strength' ? (
+          <section className="t-sec st-from">
+            <span className="t-l">С чего начать</span>
+            {chosen.map(personBlock)}
+          </section>
+        ) : (
+          <section className="t-sec st-from">
+            <label className="t-l" htmlFor="note-workout-text">Что делали</label>
+            <textarea
+              id="note-workout-text"
+              className="t-field st-note"
+              placeholder={kind === 'boxing' ? 'Лапы, 6 раундов по 3 минуты…' : 'Йога 40 минут, бег 5 км…'}
+              value={notes}
+              maxLength={512}
+              onChange={e => setNotes(e.target.value)}
+            />
+          </section>
+        )}
+      </div>
 
-          <div className="live-start__bar">
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <button type="button" className="btn btn-primary live-big" disabled={busy || loading} onClick={start}>
-              {busy ? 'Начинаю…' : 'Начать'}
-            </button>
-          </div>
-        </section>
+      <div className="t-go">
+        {error && <p className="t-err" role="alert">{error}</p>}
+        {go}
+      </div>
+
+      {picking && (
+        <ClientSheet people={people} booked={booked} chosen={client} onPick={pickClient} onClose={() => setPicking(false)} />
       )}
 
       {editing && (
@@ -381,6 +475,8 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
           title={editing.kind === 'edit' ? 'Изменить план' : editing.title}
           name={editing.kind === 'edit' ? editing.plan.name : editing.name}
           exercises={editing.kind === 'edit' ? editing.plan.exercises : editing.exercises}
+          owner={{ id: editing.userId, name: editing.userId === me.id ? null : nameOf(editing.userId) }}
+          meId={me.id}
           dictionary={dictionary}
           onDictionaryChange={setDictionary}
           onSave={savePlan}

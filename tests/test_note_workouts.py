@@ -111,7 +111,7 @@ async def test_boxing_counts_as_a_workout_but_not_towards_volume_or_records(sess
         week = await queries.get_week_stats(s, ANNA)
         glob = await queries.get_global_stats(s)
 
-    assert prs == [{"name": "Присед", "max_weight": 60.0}]
+    assert [(r["name"], r["max_weight"]) for r in prs] == [("Присед", 60.0)]
     assert [w for _, w in progress] == [60.0]
     assert (period["sessions_count"], period["total_volume"]) == (2, 600.0)
     assert period["top_exercises"] == [{"name": "Присед", "max_weight": 60.0}]

@@ -1,6 +1,9 @@
 /** Rows of one exercise for one person on the workout screen: the sets already
  *  recorded plus the planned ones, prefilled from the last time. Pure functions —
- *  the screen keeps an ExercisePlan per (session, exercise) and replaces it. */
+ *  the screen keeps an ExercisePlan per (session, exercise) and replaces it.
+ *
+ *  The app has no «вес на сторону»: a weight is always the full weight. Sets stored per side
+ *  (older ones) come in doubled; new sets go with per_side: false. */
 import type { LastSet, LiveExercise, LiveSet } from '../api/types'
 
 export type RowStatus = 'planned' | 'saving' | 'saved' | 'failed'
@@ -11,18 +14,16 @@ export interface Row {
   uid: string
   status: RowStatus
   setId: number | null   // once the server has stored the set
-  setNo: number | null   // given when ✓ is pressed
-  weight: number | null  // null: first time, nothing to prefill — ✓ is off until entered
+  setNo: number | null   // given when the set is recorded
+  weight: number | null  // full weight; null: first time, nothing to prefill — «Записать» waits for it
   reps: number
-  perSide: boolean
   side: 'R' | 'L' | null
   warmup: boolean
 }
 
 export interface ExercisePlan {
   rows: Row[]
-  perSide: boolean  // «вес на сторону»
-  sides: boolean    // «по сторонам П/Л»
+  sides: boolean    // «по сторонам»: every set is a pair, right then left
 }
 
 /** First time doing an exercise: five sets of ten, weight to be entered. */
@@ -49,31 +50,35 @@ export function newUid(): string {
 }
 
 /** A new planned row; only the set's values are taken from `fields`, never its identity. */
-function plannedRow({ weight, reps, perSide, side, warmup }: Pick<Row, 'weight' | 'reps' | 'perSide' | 'side' | 'warmup'>): Row {
-  return { key: nextKey(), uid: newUid(), status: 'planned', setId: null, setNo: null, weight, reps, perSide, side, warmup }
+function plannedRow({ weight, reps, side, warmup }: Pick<Row, 'weight' | 'reps' | 'side' | 'warmup'>): Row {
+  return { key: nextKey(), uid: newUid(), status: 'planned', setId: null, setNo: null, weight, reps, side, warmup }
+}
+
+/** A weight as the app shows it: a per-side weight of an older set counts twice. */
+export function fullWeight(s: { weight_kg: number; per_side: boolean }): number {
+  return s.per_side ? s.weight_kg * 2 : s.weight_kg
 }
 
 export function savedRow(set: LiveSet): Row {
   return {
     key: nextKey(), uid: set.client_uid, status: 'saved', setId: set.id, setNo: set.set_no,
-    weight: set.weight_kg, reps: set.reps, perSide: set.per_side, side: set.side, warmup: set.warmup,
+    weight: fullWeight(set), reps: set.reps, side: set.side, warmup: set.warmup,
   }
 }
 
-function fromLast(s: LastSet): Pick<Row, 'weight' | 'reps' | 'perSide' | 'side' | 'warmup'> {
-  return { weight: s.weight_kg, reps: s.reps, perSide: s.per_side, side: s.side, warmup: s.warmup }
+function fromLast(s: LastSet): Pick<Row, 'weight' | 'reps' | 'side' | 'warmup'> {
+  return { weight: fullWeight(s), reps: s.reps, side: s.side, warmup: s.warmup }
 }
 
 /** Rows when the exercise is opened: the recorded sets, then as many planned rows as the
- *  last time had sets (same weight, reps, per side, side, warm-up) beyond those. */
+ *  last time had sets (same weight, reps, side, warm-up) beyond those. */
 export function initialPlan(ex: LiveExercise): ExercisePlan {
   const recorded = [...ex.sets].sort((a, b) => a.set_no - b.set_no || a.id - b.id).map(savedRow)
   const last = ex.last?.sets ?? []
-  const perSide = last.length > 0 ? last.some(s => s.per_side) : recorded.some(r => r.perSide)
   const sides = last.length > 0 ? last.some(s => s.side !== null) : recorded.some(r => r.side !== null)
   let template = last.map(fromLast)
   if (template.length === 0) {
-    const firstTime = { weight: null, reps: FIRST_TIME_REPS, perSide, side: null, warmup: false }
+    const firstTime = { weight: null, reps: FIRST_TIME_REPS, side: null, warmup: false }
     template = Array.from({ length: FIRST_TIME_SETS }, () => ({ ...firstTime }))
     if (sides) template = template.flatMap(t => [{ ...t, side: 'R' as const }, { ...t, side: 'L' as const }])
   }
@@ -81,10 +86,10 @@ export function initialPlan(ex: LiveExercise): ExercisePlan {
   const lastWorking = [...recorded].reverse().find(r => !r.warmup)
   const planned = template.slice(recorded.length).map(t =>
     plannedRow(t.weight === null && lastWorking ? { ...t, weight: lastWorking.weight } : t))
-  return { rows: [...recorded, ...planned], perSide, sides }
+  return { rows: [...recorded, ...planned], sides }
 }
 
-/** The row ✓ records next: the first one not yet sent. */
+/** The row «Записать» records next: the first one not yet sent. */
 export function activeRow(plan: ExercisePlan): Row | undefined {
   return plan.rows.find(r => r.status === 'planned')
 }
@@ -125,11 +130,6 @@ export function removeRow(plan: ExercisePlan, key: string): ExercisePlan {
   return { ...plan, rows: plan.rows.filter(r => r.key !== key) }
 }
 
-/** «вес на сторону» applies to the rows not recorded yet; recorded ones keep their flag. */
-export function setPerSide(plan: ExercisePlan, perSide: boolean): ExercisePlan {
-  return { ...plan, perSide, rows: plan.rows.map(r => (isRecorded(r) ? r : { ...r, perSide })) }
-}
-
 /** «по сторонам П/Л»: on — every planned row becomes a pair П, Л; off — the pairs fold back. */
 export function setSides(plan: ExercisePlan, sides: boolean): ExercisePlan {
   if (sides === plan.sides) return plan
@@ -145,10 +145,7 @@ export function setSides(plan: ExercisePlan, sides: boolean): ExercisePlan {
 /** One more planned set like the last row (a pair П, Л when sides are on). */
 export function addRow(plan: ExercisePlan): ExercisePlan {
   const last = plan.rows[plan.rows.length - 1]
-  const base = {
-    weight: last?.weight ?? null, reps: last?.reps ?? FIRST_TIME_REPS,
-    perSide: plan.perSide, warmup: false,
-  }
+  const base = { weight: last?.weight ?? null, reps: last?.reps ?? FIRST_TIME_REPS, warmup: false }
   const added = plan.sides
     ? [plannedRow({ ...base, side: 'R' }), plannedRow({ ...base, side: 'L' })]
     : [plannedRow({ ...base, side: null })]
@@ -160,7 +157,7 @@ export function nextSetNo(plan: ExercisePlan): number {
   return plan.rows.reduce((max, r) => (r.setNo !== null && isRecorded(r) ? Math.max(max, r.setNo) : max), 0) + 1
 }
 
-/** ✓ pressed: the row is being sent with the next set_no. */
+/** «Записать» pressed: the row is being sent with the next set_no. */
 export function markSending(plan: ExercisePlan, key: string): ExercisePlan {
   const row = plan.rows.find(r => r.key === key)
   if (!row) return plan
@@ -177,7 +174,7 @@ export function markFailed(plan: ExercisePlan, key: string): ExercisePlan {
 
 /** «Отменить»: the row is planned again. A set deleted on the server needs a fresh
  *  client_uid; one that never got through keeps its uid, so if it did reach the server
- *  after all, the next ✓ returns that set instead of making a second one. */
+ *  after all, the next «Записать» returns that set instead of making a second one. */
 export function markUndone(plan: ExercisePlan, key: string, keepUid = false): ExercisePlan {
   const row = plan.rows.find(r => r.key === key)
   if (!row) return plan
@@ -186,7 +183,25 @@ export function markUndone(plan: ExercisePlan, key: string, keepUid = false): Ex
 
 /** The row as a set for formatting and volume (rows without a weight count as 0). */
 export function rowAsSet(r: Row) {
-  return { weight_kg: r.weight ?? 0, per_side: r.perSide, reps: r.reps, side: r.side, warmup: r.warmup }
+  return { weight_kg: r.weight ?? 0, per_side: false, reps: r.reps, side: r.side, warmup: r.warmup }
+}
+
+/** The number of a set as people count it: a right and a left are one set. */
+export function setNumber(plan: ExercisePlan, row: Row): number {
+  const index = plan.rows.indexOf(row)
+  return plan.rows.slice(0, index + 1).filter(r => r.side !== 'L').length
+}
+
+/** The heaviest set of the last time: «прошлый раз 110 × 6» (not a record). */
+export function lastTop(ex: LiveExercise): { weight: number; reps: number } | null {
+  let best: { weight: number; reps: number; working: boolean } | null = null
+  for (const s of ex.last?.sets ?? []) {
+    const c = { weight: fullWeight(s), reps: s.reps, working: !s.warmup }
+    const better = !best
+      || (c.working !== best.working ? c.working : c.weight !== best.weight ? c.weight > best.weight : c.reps > best.reps)
+    if (better) best = c
+  }
+  return best && { weight: best.weight, reps: best.reps }
 }
 
 export function recordedCount(plan: ExercisePlan): number {

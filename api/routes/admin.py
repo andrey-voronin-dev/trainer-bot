@@ -50,10 +50,11 @@ from bot.db.queries import (
     get_user_bookings,
     get_user_profile_summary,
     get_week_stats,
+    last_workout_times,
     load_session,
 )
 from bot.export import build_export, export_caption
-from bot.timefmt import format_slot_msk
+from bot.timefmt import format_slot_msk, moscow_date
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -73,7 +74,14 @@ async def list_users(
     db: AsyncSession = Depends(get_db_session),
 ) -> list[AdminUserSchema]:
     users = await get_all_users(db)
-    return [AdminUserSchema(id=u.id, first_name=u.first_name, username=u.username) for u in users]
+    last = await last_workout_times(db)
+    return [
+        AdminUserSchema(
+            id=u.id, first_name=u.first_name, username=u.username,
+            last_done=moscow_date(last[u.id]).isoformat() if u.id in last else None,
+        )
+        for u in users
+    ]
 
 
 @router.get("/admin/bookings", response_model=list[AdminBookingSlot])

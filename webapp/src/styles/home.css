@@ -1,0 +1,187 @@
+/* «Табло», home (TR01, CL01): the streak, the calendar, «Начать» over the menu. */
+
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  /* the calendar's summary takes what is left above «Начать» */
+  min-height: calc(100dvh - 16px - var(--nav-h) - 32px - env(safe-area-inset-bottom));
+  padding-bottom: 96px;
+}
+
+/* ── The streak and the goal ─────────────────────────────── */
+.hs {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background: var(--view);
+}
+.hs-top { display: flex; align-items: flex-end; gap: 12px; }
+.hs-fit { display: flex; min-width: 0; }
+/* as big as the card allows next to «недель подряд»: a cell of .tb digits is about 0.53 em */
+.hs-streak { font-size: min(200px, calc((100cqw - 100px) / (var(--cells, 2) * 0.53))); }
+.hs-words { display: flex; flex-direction: column; gap: 8px; padding-bottom: 4px; }
+.hs-best { display: flex; align-items: baseline; gap: 6px; }
+.hs-week { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-top: 12px; }
+.hs-goal, .hs-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.hs-goal { cursor: pointer; }
+.hs-frac { display: inline-flex; align-items: flex-end; font-size: 64px; }
+.hs-slash { display: inline-flex; align-items: flex-end; color: var(--hint); }
+/* DSEG has no «/»: Tektur draws it, with air on both sides */
+.hs-slash > i { padding: 0 0.1em; font-family: var(--font); font-style: normal; font-weight: 400; line-height: 0.74; }
+.hs-edit { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.hs-gb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: var(--press);
+  color: var(--text);
+  cursor: pointer;
+}
+.hs-gb:disabled { color: var(--hint); opacity: 0.5; cursor: default; }
+.hs-goalnum { min-width: 28px; color: var(--accent); text-align: center; }
+.hs-edit__text { flex: 1; }
+
+/* ── The calendar ─────────────────────────────────────────── */
+.hc { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.hc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.hc-nav { display: flex; align-items: center; gap: 2px; }
+.hc-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: var(--press);
+  color: var(--accent);
+  cursor: pointer;
+}
+.hc-range { display: flex; flex-direction: column; align-items: center; min-width: 112px; text-align: center; }
+.hc-views { display: flex; gap: 4px; overflow: hidden; }
+.hc-views button {
+  height: 44px;
+  padding: 0 12px;
+  border: none;
+  background: var(--press);
+  color: var(--hint);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.hc-views button[aria-checked="true"] { background: var(--selected); color: var(--accent); }
+
+.hc-swipe { display: flex; flex-direction: column; gap: 4px; touch-action: pan-y; }
+.hc-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.hc-grid--week { gap: 5px; }
+.hc-grid--labels { text-align: center; }
+
+.hc-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 8px 0 6px;
+  border: 1px solid transparent;
+  background: var(--press);
+  color: var(--text);
+  clip-path: var(--cut4);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.hc-day--week { height: 92px; }
+.hc-day--month {
+  height: 54px;
+  padding: 5px 0;
+  clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px);
+}
+.hc-day.is-now { border-color: var(--accent); }
+.hc-day.is-selected { border: 2px solid var(--accent); background: var(--selected); }
+.hc-day.is-outside { background: transparent; color: var(--dim); }
+.hc-wd { color: var(--hint); }
+.hc-day.is-now .hc-wd { color: var(--accent); }
+.hc-num { font-size: 12px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+
+.hc-track { display: flex; width: 76%; height: 6px; }
+.hc-day--month .hc-track { --p: 2px; width: 70%; height: 4px; }
+.hc-track.is-on { background: var(--selected); }
+.hc-track.is-on.is-now { background: var(--g-amber); }
+.hc-fill { height: 100%; }
+.hc-letters { display: flex; align-items: center; gap: 4px; height: 14px; font-size: 12px; font-weight: 700; line-height: 1; }
+.hc-day--month .hc-letters { gap: 3px; height: 12px; }
+.hc-day.is-outside .hc-fill { opacity: 0.4; }
+
+.hc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.hc-key { display: inline-flex; align-items: center; gap: 6px; }
+.hc-key i { display: block; width: 14px; height: 6px; clip-path: polygon(3px 0, 11px 0, 14px 50%, 11px 100%, 3px 100%, 0 50%); }
+
+.hc-brief {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 84px;
+  padding: 10px 12px;
+  background: var(--view);
+}
+.hc-item { display: flex; flex-direction: column; }
+.hc-book { display: flex; align-items: center; gap: 10px; min-height: 24px; }
+.hc-book > :first-child { min-width: 48px; }
+.hc-brief .t-lk { min-height: 44px; }
+
+/* ── «Начать» over the content, above the menu ───────────── */
+.home-go {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--nav-h) + env(safe-area-inset-bottom));
+  z-index: 9;
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.7));
+  pointer-events: none;
+}
+.home-go__btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 72px;
+  padding: 0 22px;
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  text-align: left;
+  clip-path: var(--cut6);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.home-go__text { display: flex; flex-direction: column; gap: 2px; }
+.home-go__sub { font-size: 12px; font-weight: 600; opacity: 0.7; }
+
+/* ── A workout from the calendar ─────────────────────────── */
+.hw-lines { display: flex; flex-direction: column; }
+.hw-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; }
+.hw-value { color: var(--hint); text-align: right; }
+.hw-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hw-edit { color: var(--accent); font-weight: 700; }

@@ -13,6 +13,9 @@ interface Props {
   onDeleted: () => void
   onUpdated: (s: WorkoutSession) => void
   apiPrefix?: string
+  /** Opened from a sheet straight into editing; onDone when saved or given up. */
+  startEditing?: boolean
+  onDone?: () => void
 }
 
 function fmt(dt: string) {
@@ -34,12 +37,12 @@ const draftOf = (s: WorkoutSet): SetDraft => ({ weight: formatNumber(s.weight_kg
 
 /** A finished workout: exercises set by set ("12×10 ×5", "50×10, 55×8"). In edit mode the
  *  time, the note and every set can be changed; sets are saved through /api/live/sets. */
-export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix = '/api' }: Props) {
+export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix = '/api', startEditing = false, onDone }: Props) {
   const durationMin = session.finished_at
     ? Math.round((utc(session.finished_at).getTime() - utc(session.started_at).getTime()) / 60000)
     : null
 
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(startEditing)
   const [localNotes, setLocalNotes] = useState(session.notes ?? '')
   const [localStartedAt, setLocalStartedAt] = useState(toLocalInputValue(session.started_at))
   const [localDurationMin, setLocalDurationMin] = useState(durationMin ?? 0)
@@ -52,6 +55,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
   const marks = new Map(session.exercises.map(e => [e.exercise, e]))
 
   function cancelEdit() {
+    if (onDone) { onDone(); return }
     setEditing(false)
     setLocalNotes(session.notes ?? '')
     setLocalStartedAt(toLocalInputValue(session.started_at))
@@ -100,6 +104,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
       setDrafts({})
       onUpdated({ ...updated, sets: nextSets })
       setEditing(false)
+      onDone?.()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
     } finally {
