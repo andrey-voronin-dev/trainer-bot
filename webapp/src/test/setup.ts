@@ -1,5 +1,6 @@
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
+import { api } from '../api/client'
 
 // jsdom has no PointerEvent: without it fireEvent.pointerDown() etc. lose clientY and pointerId.
 if (typeof globalThis.PointerEvent === 'undefined') {
@@ -19,4 +20,5 @@ if (typeof globalThis.PointerEvent === 'undefined') {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  api.forget()
 })

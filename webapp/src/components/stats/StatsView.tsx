@@ -21,20 +21,29 @@ interface Props {
 const RECORDS = 5
 const BARS = 6
 
+/** The ones done lately first. */
+function latestFirst(list: ExercisePR[] | undefined): ExercisePR[] | null {
+  if (!list) return null
+  return [...list].sort((a, b) => (b.last_done ?? '').localeCompare(a.last_done ?? '') || b.max_weight - a.max_weight)
+}
+
+function progressPath(apiPrefix: string, exercise: string) {
+  return `${apiPrefix}/stats/exercise/${encodeURIComponent(exercise)}`
+}
+
 /** «Статистика» (TR14, CL10): an exercise's best weight in cells and how it moved in a month,
  *  its last workouts as lit bars; records with the best set; «Сравнить два периода». */
 export default function StatsView({ apiPrefix, title, onBack }: Props) {
-  const [records, setRecords] = useState<ExercisePR[] | null>(null)
-  const [selected, setSelected] = useState<string | null>(null)
-  const [progress, setProgress] = useState<ExerciseProgress | null>(null)
+  const [records, setRecords] = useState<ExercisePR[] | null>(() => latestFirst(api.peek<ExercisePR[]>(`${apiPrefix}/stats/prs`)))
+  const [selected, setSelected] = useState<string | null>(() => records?.[0]?.name ?? null)
+  const [progress, setProgress] = useState<ExerciseProgress | null>(() => (selected ? api.peek<ExerciseProgress>(progressPath(apiPrefix, selected)) ?? null : null))
   const [all, setAll] = useState(false)
   const [comparing, setComparing] = useState(false)
 
   useEffect(() => {
     api.get<ExercisePR[]>(`${apiPrefix}/stats/prs`)
       .then(list => {
-        // the ones done lately first
-        const sorted = [...list].sort((a, b) => (b.last_done ?? '').localeCompare(a.last_done ?? '') || b.max_weight - a.max_weight)
+        const sorted = latestFirst(list)!
         setRecords(sorted)
         setSelected(s => s ?? sorted[0]?.name ?? null)
       })
@@ -44,8 +53,8 @@ export default function StatsView({ apiPrefix, title, onBack }: Props) {
   useEffect(() => {
     if (!selected) return
     let alive = true
-    setProgress(null)
-    api.get<ExerciseProgress>(`${apiPrefix}/stats/exercise/${encodeURIComponent(selected)}`)
+    setProgress(api.peek<ExerciseProgress>(progressPath(apiPrefix, selected)) ?? null)
+    api.get<ExerciseProgress>(progressPath(apiPrefix, selected))
       .then(p => { if (alive) setProgress(p) })
       .catch(() => {})
     return () => { alive = false }
@@ -73,6 +82,16 @@ export default function StatsView({ apiPrefix, title, onBack }: Props) {
 
       {records !== null && list.length === 0 && (
         <p className="t-s">Статистика появится после первой силовой тренировки</p>
+      )}
+
+      {records === null && (
+        <section className="sv-top t-c6" aria-label="Лучший вес" aria-busy="true">
+          <span className="t-l">лучший вес</span>
+          <div className="sv-best">
+            <Digits value="" cells={3} label="" className="tb n104" style={{ '--g': 'var(--g-amber)', '--cells': 3 } as CSSProperties} />
+            <span className="sv-best__side"><span className="t-s">кг</span></span>
+          </div>
+        </section>
       )}
 
       {record && (
