@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Табло — добавить упражнение</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tektur:wght@400;600;700&amp;display=swap">
+<style>
+@font-face{font-family:'DSEG7';src:url(../../../webapp/src/assets/fonts/DSEG7Classic-Bold.woff2) format('woff2');font-weight:700;font-style:normal;size-adjust:74%}
+body{margin:0}
+button{cursor:pointer;font-family:'Tektur',sans-serif}
+.n{font-family:'DSEG7','Tektur',sans-serif;font-weight:700;line-height:1}
+.n24{font-size:24px}
+.h1{font-size:24px;font-weight:700;line-height:1.15}.h2{font-size:18px;font-weight:700;line-height:1.2}
+.b{font-size:15px;line-height:1.35}.bs{font-size:15px;font-weight:600;line-height:1.3}
+.s{font-size:12px;line-height:1.35;color:#8F8A80}.l{font-size:12px;font-weight:600;color:#8F8A80}
+.tn{font-variant-numeric:tabular-nums}
+.item{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:0 12px;box-sizing:border-box;background:#1A1B1E;clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);color:#EDE7DB;cursor:pointer}
+.tag{padding:3px 8px;clip-path:polygon(3px 0,calc(100% - 3px) 0,100% 3px,100% calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,0 calc(100% - 3px),0 3px);background:#0B0C0D;color:#8F8A80;font-size:12px;font-weight:600}
+.ord{min-width:28px;text-align:right;color:#FFB23F}
+.f{height:36px;padding:0 12px;clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px);border:1px solid transparent;background:#1A1B1E;color:#8F8A80;font-size:12px;font-weight:600;flex-shrink:0}
+.sg{clip-path:polygon(var(--p,3px) 0,calc(100% - var(--p,3px)) 0,100% 50%,calc(100% - var(--p,3px)) 100%,var(--p,3px) 100%,0 50%)}
+.ic{display:inline-flex;align-items:center;gap:6px}
+.vh{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.lc,.lc button,.lc label{text-transform:lowercase}
+.nav button{padding:0}
+</style>
+</helmet>
+<div class="lc" style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #050506; color: #EDE7DB; font-family: 'Tektur', system-ui, sans-serif;">
+  <section role="dialog" aria-label="Добавить упражнения" style="position: absolute; left: 0; right: 0; bottom: 0; top: 40px; clip-path: polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px); background: #111214; display: flex; flex-direction: column; padding: 10px 16px 16px; box-sizing: border-box; gap: 12px;">
+    <span aria-hidden="true" style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #3A3D44;"></span>
+    <div style="display: flex; align-items: center; justify-content: space-between;">
+      <div class="h1">Добавить упражнения</div>
+      <span style="display: flex; align-items: center; gap: 8px;"><span class="l" style="color: #FFB23F;">Андрею</span><button type="button" aria-label="Закрыть" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: none; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); background: #1A1B1E; color: #8F8A80;"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="4.50,4.50 4.50,6.62 8.78,10.90 10.90,10.90 10.90,8.78 6.62,4.50"></polygon><polygon points="13.10,13.10 13.10,15.22 17.38,19.50 19.50,19.50 19.50,17.38 15.22,13.10"></polygon><polygon points="19.50,4.50 17.38,4.50 13.10,8.78 13.10,10.90 15.22,10.90 19.50,6.62"></polygon><polygon points="10.90,13.10 8.78,13.10 4.50,17.38 4.50,19.50 6.62,19.50 10.90,15.22"></polygon></svg></button></span>
+    </div>
+    <label style="display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 14px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); border: 1px solid #FFB23F; background: #0B0C0D;">
+      <span style="display: flex; color: #8F8A80;"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.00,2.80 6.30,4.10 13.30,4.10 14.60,2.80 13.30,1.50 6.30,1.50"></polygon><polygon points="5.00,16.80 6.30,18.10 13.30,18.10 14.60,16.80 13.30,15.50 6.30,15.50"></polygon><polygon points="2.80,5.00 1.50,6.30 1.50,13.30 2.80,14.60 4.10,13.30 4.10,6.30"></polygon><polygon points="16.80,5.00 15.50,6.30 15.50,13.30 16.80,14.60 18.10,13.30 18.10,6.30"></polygon><polygon points="17.40,17.40 17.40,19.52 19.48,21.60 21.60,21.60 21.60,19.48 19.52,17.40"></polygon></svg></span>
+      <input type="text" value="трицепс" aria-label="Поиск упражнения" style="flex: 1; min-width: 0; border: none; background: transparent; color: #EDE7DB; font-family: 'Tektur', sans-serif; font-size: 16px; outline: none;">
+    </label>
+    <div style="display: flex; gap: 6px; overflow: hidden;">
+      <button type="button" class="f" aria-pressed="false">Все</button>
+      <button type="button" class="f" aria-pressed="true" style="background: #23252A; color: #FFB23F;">Руки</button>
+      <button type="button" class="f" aria-pressed="false">Плечи</button>
+      <button type="button" class="f" aria-pressed="false">Спина</button>
+      <button type="button" class="f" aria-pressed="false">Грудь</button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 6px;">
+      <label class="item">
+        <input type="checkbox" class="vh" checked aria-label="Разгибание с гантелью на трицепс, вторым"><span style="display: flex; flex-shrink: 0; color: #FFB23F;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></g><g><polygon points="6.60,12.20 6.60,14.18 7.82,15.40 9.80,15.40 9.80,13.42 8.58,12.20"></polygon><polygon points="11.20,15.40 13.18,15.40 17.60,10.98 17.60,9.00 15.62,9.00 11.20,13.42"></polygon></g></svg></span>
+        <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Разгибание с гантелью на трицепс</span><span class="s tn" style="display: block;">прошлый раз 12 × 10</span></span>
+        <span class="ord n n24" aria-hidden="true">2</span>
+      </label>
+      <label class="item" style="cursor: default; color: #5C5850; background: transparent;">
+        <input type="checkbox" class="vh" disabled aria-label="Разгибания на блоке — уже в тренировке"><span style="display: flex; flex-shrink: 0; color: #3A3D44;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></svg></span>
+        <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Разгибания на блоке</span><span class="s" style="display: block; color: #5C5850;">уже в тренировке</span></span>
+      </label>
+      <label class="item">
+        <input type="checkbox" class="vh" checked aria-label="Французский жим, третьим"><span style="display: flex; flex-shrink: 0; color: #FFB23F;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></g><g><polygon points="6.60,12.20 6.60,14.18 7.82,15.40 9.80,15.40 9.80,13.42 8.58,12.20"></polygon><polygon points="11.20,15.40 13.18,15.40 17.60,10.98 17.60,9.00 15.62,9.00 11.20,13.42"></polygon></g></svg></span>
+        <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Французский жим</span><span class="s" style="display: block;">ещё не делал</span></span>
+        <span class="ord n n24" aria-hidden="true">3</span>
+      </label>
+      <label class="item">
+        <input type="checkbox" class="vh" aria-label="Разгибание из-за головы"><span style="display: flex; flex-shrink: 0; color: #8F8A80;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></svg></span>
+        <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Разгибание из-за головы</span><span class="s tn" style="display: block;">прошлый раз 16 × 10</span></span>
+      </label>
+      <label class="item">
+        <input type="checkbox" class="vh" aria-label="Разгибание на блоке канатом"><span style="display: flex; flex-shrink: 0; color: #8F8A80;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></svg></span>
+        <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Разгибание на блоке канатом</span><span class="s" style="display: block;">прошлый раз 14 × 12</span></span>
+      </label>
+      <label class="item">
+        <input type="checkbox" class="vh" aria-label="Отжимания на брусьях"><span style="display: flex; flex-shrink: 0; color: #8F8A80;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></svg></span>
+        <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Отжимания на брусьях</span><span class="s" style="display: block;">ещё не делал</span></span>
+      </label>
+    </div>
+    <button type="button" class="bs" style="height: 44px; border: none; background: transparent; color: #FFB23F; text-align: left; padding: 0; display: inline-flex; align-items: center; gap: 6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,12.00 4.90,13.50 9.10,13.50 10.60,12.00 9.10,10.50 4.90,10.50"></polygon><polygon points="13.40,12.00 14.90,13.50 19.10,13.50 20.60,12.00 19.10,10.50 14.90,10.50"></polygon><polygon points="12.00,3.40 10.50,4.90 10.50,9.10 12.00,10.60 13.50,9.10 13.50,4.90"></polygon><polygon points="12.00,13.40 10.50,14.90 10.50,19.10 12.00,20.60 13.50,19.10 13.50,14.90"></polygon></svg>Новое упражнение</button>
+
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px;">
+      <label style="position: relative; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); border: 1px solid transparent; background: #1A1B1E;">
+        <input type="checkbox" class="vh" aria-label="И Илья тоже — все три"><span style="display: flex; flex-shrink: 0; color: #4FD1FF;"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="5.20,3.40 6.40,4.60 17.60,4.60 18.80,3.40 17.60,2.20 6.40,2.20"></polygon><polygon points="5.20,20.60 6.40,21.80 17.60,21.80 18.80,20.60 17.60,19.40 6.40,19.40"></polygon><polygon points="3.40,5.20 2.20,6.40 2.20,17.60 3.40,18.80 4.60,17.60 4.60,6.40"></polygon><polygon points="20.60,5.20 19.40,6.40 19.40,17.60 20.60,18.80 21.80,17.60 21.80,6.40"></polygon></svg></span>
+        <span class="bs" style="flex: 1;">И Илья тоже</span>
+      </label>
+      <button type="button" class="h2" style="height: 56px; border: none; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); background: #FFB23F; color: #050506; display: flex; align-items: center; justify-content: center; gap: 10px;">Добавить <span class="n n24">3</span></button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

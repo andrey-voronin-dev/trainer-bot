@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Табло — чат бота</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;600;700&amp;display=swap">
+<style>
+body{margin:0}
+button{cursor:pointer;font-family:'Geologica',sans-serif}
+.code{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace;color:#FFD9A0}
+.in{align-self:flex-start;max-width:290px;padding:10px 12px;border-radius:12px 12px 12px 4px;background:#1E2024;font-size:14px;line-height:1.45}
+.out{align-self:flex-end;padding:8px 12px;border-radius:12px 12px 4px 12px;background:#3A3122;color:#FFD9A0;font-size:14px}
+.kb{height:46px;border:none;border-radius:6px;background:#23252A;color:#EDE7DB;font-size:14px;font-weight:600}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #0C0D0F; color: #EDE7DB; font-family: 'Geologica', system-ui, sans-serif; display: flex; flex-direction: column;">
+  <header style="display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-bottom: 1px solid #1E2024;">
+    <span style="font-size: 22px; color: #8F8A80;">‹</span>
+    <span style="width: 40px; height: 40px; border-radius: 50%; overflow: hidden; flex-shrink: 0;">
+      <svg width="40" height="40" viewBox="0 0 220 220" aria-hidden="true">
+        <rect width="220" height="220" fill="#111214"></rect>
+        <g fill="#FFB23F">
+          <polygon points="59.0,65.5 64.5,71.0 83.5,71.0 89.0,65.5 83.5,60.0 64.5,60.0"></polygon><polygon points="59.0,154.5 64.5,160.0 83.5,160.0 89.0,154.5 83.5,149.0 64.5,149.0"></polygon><polygon points="51.5,116.0 46.0,121.5 46.0,141.5 51.5,147.0 57.0,141.5 57.0,121.5"></polygon><polygon points="51.5,73.0 46.0,78.5 46.0,98.5 51.5,104.0 57.0,98.5 57.0,78.5"></polygon>
+          <polygon points="131.0,65.5 136.5,71.0 155.5,71.0 161.0,65.5 155.5,60.0 136.5,60.0"></polygon><polygon points="168.5,73.0 163.0,78.5 163.0,98.5 168.5,104.0 174.0,98.5 174.0,78.5"></polygon><polygon points="168.5,116.0 163.0,121.5 163.0,141.5 168.5,147.0 174.0,141.5 174.0,121.5"></polygon><polygon points="123.5,116.0 118.0,121.5 118.0,141.5 123.5,147.0 129.0,141.5 129.0,121.5"></polygon><polygon points="123.5,73.0 118.0,78.5 118.0,98.5 123.5,104.0 129.0,98.5 129.0,78.5"></polygon><polygon points="131.0,109.5 136.5,115.0 155.5,115.0 161.0,109.5 155.5,104.0 136.5,104.0"></polygon>
+        </g>
+      </svg>
+    </span>
+    <span style="display: flex; flex-direction: column;"><span style="font-size: 16px; font-weight: 700;">Coach Android</span><span style="font-size: 12px; color: #8F8A80;">бот</span></span>
+  </header>
+
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 16px 14px; overflow: hidden;">
+    <div class="out">/start</div>
+    <div class="in">Привет, Тренер!<br><br>Здесь всё по тренировкам:<br>— записывать подходы прямо по ходу тренировки<br>— отмечать вес<br>— записываться на занятие к Андрею, бот напомнит за день и за час<br><br>Начать — кнопка «Тренировки» внизу.<br><br><span style="color: #FFB23F;">Для тебя ещё вкладка «Тренер» в приложении и команда /export.</span></div>
+    <div class="out">Новая тренировка</div>
+    <div style="align-self: flex-start; display: flex; flex-direction: column; gap: 4px; max-width: 290px;">
+      <div class="in">Тренировка записывается в приложении — по подходам, одно касание на подход.</div>
+      <button type="button" style="height: 44px; border-radius: 8px; border: 1px solid #FFB23F; background: transparent; color: #FFB23F; font-size: 14px; font-weight: 700;">Открыть тренировку</button>
+    </div>
+    <div class="in" style="font-size: 13px;">Напоминание: тренировка завтра в <span class="code">19:00</span> МСК.</div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid #1E2024;">
+    <button type="button" style="height: 40px; padding: 0 14px; border: none; border-radius: 20px; background: #FFB23F; color: #111214; font-size: 14px; font-weight: 700;">Тренировки</button>
+    <span style="flex: 1; height: 40px; border-radius: 20px; background: #1A1B1E; color: #6E6A62; font-size: 14px; display: flex; align-items: center; padding: 0 14px;">Сообщение</span>
+  </div>
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px 8px 16px; background: #141518;">
+    <button type="button" class="kb">Новая тренировка</button>
+    <button type="button" class="kb">Записать вес</button>
+    <button type="button" class="kb">Статистика</button>
+    <button type="button" class="kb">История</button>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

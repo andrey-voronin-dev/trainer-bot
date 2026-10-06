@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Табло — весь план</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Tektur:wght@400;600;700&amp;display=swap">
+<style>
+@font-face{font-family:'DSEG7';src:url(../../../webapp/src/assets/fonts/DSEG7Classic-Bold.woff2) format('woff2');font-weight:700;font-style:normal;size-adjust:74%}
+body{margin:0}
+button{cursor:pointer;font-family:'Tektur',sans-serif}
+.h1{font-size:24px;font-weight:700;line-height:1.15}.h2{font-size:18px;font-weight:700;line-height:1.2}
+.b{font-size:15px;line-height:1.35}.bs{font-size:15px;font-weight:600;line-height:1.3}
+.s{font-size:12px;line-height:1.35;color:#8F8A80}.l{font-size:12px;font-weight:600;color:#8F8A80}
+.tn{font-variant-numeric:tabular-nums}
+.cnt{font-family:'DSEG7','Tektur',sans-serif;font-size:24px;font-weight:700;line-height:1}
+.ex{display:flex;align-items:center;gap:10px;min-height:60px;padding:6px 12px;clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);border:1px solid transparent;background:#1A1B1E;color:#EDE7DB;text-align:left}
+.row{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 12px;clip-path:polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px)}
+.v{font-family:'DSEG7','Tektur',sans-serif;font-size:24px;font-weight:700;line-height:1}
+.sg{clip-path:polygon(var(--p,3px) 0,calc(100% - var(--p,3px)) 0,100% 50%,calc(100% - var(--p,3px)) 100%,var(--p,3px) 100%,0 50%)}
+.ic{display:inline-flex;align-items:center;gap:6px}
+.vh{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.exw{display:flex;gap:4px}
+.exw .ex{flex:1;min-width:0}
+.hd{display:flex;align-items:center;justify-content:center;width:48px;flex-shrink:0;padding:0;border:none;clip-path:polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px);background:#1A1B1E;color:#8F8A80;touch-action:none;cursor:grab}
+.lc,.lc button,.lc label{text-transform:lowercase}
+.nav button{padding:0}
+</style>
+</helmet>
+<div class="lc" style="width: 390px; height: 844px; position: relative; overflow: hidden; background: #050506; color: #EDE7DB; font-family: 'Tektur', system-ui, sans-serif;">
+  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; height: 120px; padding: 16px; box-sizing: border-box; opacity: 0.35;">
+    <div class="h2">Руки</div>
+    <div class="s tn">0:41 в зале</div>
+  </div>
+  <section role="dialog" aria-label="Весь план" style="position: absolute; left: 0; right: 0; bottom: 0; top: 64px; clip-path: polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px); background: #111214; display: flex; flex-direction: column; gap: 12px; padding: 10px 16px 16px; box-sizing: border-box;">
+    <span aria-hidden="true" style="align-self: center; width: 40px; height: 4px; border-radius: 2px; background: #3A3D44;"></span>
+    <div style="display: flex; align-items: center; justify-content: space-between;">
+      <div class="h1">План</div>
+      <div style="display: flex; gap: 6px;">
+        <button type="button" aria-pressed="true" class="bs" style="height: 40px; padding: 0 12px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); border: none; background: #FFB23F; color: #111214; font-weight: 700;">Тренер</button>
+        <button type="button" aria-pressed="false" class="bs" style="height: 40px; padding: 0 12px; clip-path: polygon(4px 0,calc(100% - 4px) 0,100% 4px,100% calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,0 calc(100% - 4px),0 4px); border: none; background: #1A1B1E; color: #4FD1FF; font-weight: 700;">Илья</button>
+      </div>
+    </div>
+
+    <div class="exw">
+    <button type="button" class="ex" aria-expanded="false">
+      <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Бицепс на скамье</span><span class="s tn" style="display: block;">12 × 10</span></span>
+      <span class="cnt" style="color: #5BE38A;">5/5</span>
+    </button>
+      <button type="button" class="hd" aria-label="Переместить упражнение"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="9,3.7 11.3,6 9,8.3 6.7,6"></polygon><polygon points="9,9.7 11.3,12 9,14.3 6.7,12"></polygon><polygon points="9,15.7 11.3,18 9,20.3 6.7,18"></polygon><polygon points="15,3.7 17.3,6 15,8.3 12.7,6"></polygon><polygon points="15,9.7 17.3,12 15,14.3 12.7,12"></polygon><polygon points="15,15.7 17.3,18 15,20.3 12.7,18"></polygon></svg></button>
+    </div>
+
+    <section style="clip-path: polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px); border: 1px solid #FFB23F; background: #0B0C0D; padding: 4px 8px 8px;">
+      <div style="display: flex; align-items: center; gap: 8px; padding: 4px 4px 6px;">
+        <button type="button" aria-expanded="true" class="h2" style="flex: 1; min-width: 0; height: 44px; padding: 0; border: none; background: transparent; color: #EDE7DB; text-align: left;">Разгибания на блоке</button>
+        <button type="button" aria-label="Убрать упражнение" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border: none; background: transparent; color: #8F8A80;">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="9.40,2.60 10.70,3.90 13.30,3.90 14.60,2.60 13.30,1.30 10.70,1.30"></polygon><polygon points="3.40,6.00 4.70,7.30 19.30,7.30 20.60,6.00 19.30,4.70 4.70,4.70"></polygon><polygon points="6.00,8.60 4.82,10.01 5.59,18.42 7.00,19.60 8.18,18.19 7.41,9.78"></polygon><polygon points="18.00,8.60 16.59,9.78 15.82,18.19 17.00,19.60 18.41,18.42 19.18,10.01"></polygon><polygon points="8.60,21.40 9.90,22.70 14.10,22.70 15.40,21.40 14.10,20.10 9.90,20.10"></polygon><polygon points="12.00,9.80 10.70,11.10 10.70,16.30 12.00,17.60 13.30,16.30 13.30,11.10"></polygon></svg>
+        </button>
+        <button type="button" class="hd" aria-label="Переместить упражнение" style="width: 44px; height: 44px; background: transparent;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="9,3.7 11.3,6 9,8.3 6.7,6"></polygon><polygon points="9,9.7 11.3,12 9,14.3 6.7,12"></polygon><polygon points="9,15.7 11.3,18 9,20.3 6.7,18"></polygon><polygon points="15,3.7 17.3,6 15,8.3 12.7,6"></polygon><polygon points="15,9.7 17.3,12 15,14.3 12.7,12"></polygon><polygon points="15,15.7 17.3,18 15,20.3 12.7,18"></polygon></svg></button>
+      </div>
+      <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px;">
+        <li class="row" style="background: #15241B;"><span class="s tn">1</span><span class="v">16 × 10</span><span style="margin-left: auto; color: #5BE38A; display: flex;"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="2.80,12.40 2.80,14.80 5.80,17.80 8.20,17.80 8.20,15.40 5.20,12.40"></polygon><polygon points="9.80,17.80 12.20,17.80 21.20,8.80 21.20,6.40 18.80,6.40 9.80,15.40"></polygon></svg></span></li>
+        <li class="row" style="background: #15241B;"><span class="s tn">2</span><span class="v">16 × 10</span><span style="margin-left: auto; color: #5BE38A; display: flex;"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="2.80,12.40 2.80,14.80 5.80,17.80 8.20,17.80 8.20,15.40 5.20,12.40"></polygon><polygon points="9.80,17.80 12.20,17.80 21.20,8.80 21.20,6.40 18.80,6.40 9.80,15.40"></polygon></svg></span></li>
+        <li class="row" style="background: #1E1A12; box-shadow: inset 0 0 0 2px #FFB23F;"><span class="s tn" style="color: #FFB23F;">3</span><span class="v" style="color: #FFB23F;">16 × 10</span></li>
+        <li class="row" style="background: #1A1B1E;"><span class="s tn">4</span><span class="v" style="color: #8F8A80;">16 × 10</span></li>
+        <li class="row" style="background: #1A1B1E;"><span class="s tn">5</span><span class="v" style="color: #8F8A80;">16 × 10</span></li>
+      </ul>
+      <button type="button" class="bs" style="height: 40px; margin-top: 4px; padding: 0 8px; border: none; background: transparent; color: #FFB23F; display: inline-flex; align-items: center; gap: 6px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,12.00 4.90,13.50 9.10,13.50 10.60,12.00 9.10,10.50 4.90,10.50"></polygon><polygon points="13.40,12.00 14.90,13.50 19.10,13.50 20.60,12.00 19.10,10.50 14.90,10.50"></polygon><polygon points="12.00,3.40 10.50,4.90 10.50,9.10 12.00,10.60 13.50,9.10 13.50,4.90"></polygon><polygon points="12.00,13.40 10.50,14.90 10.50,19.10 12.00,20.60 13.50,19.10 13.50,14.90"></polygon></svg>подход</button>
+    </section>
+
+    <div class="exw" style="transform: translateY(-4px) scale(1.02); filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.8)); position: relative; z-index: 2;">
+    <button type="button" class="ex" aria-expanded="false" style="background: #23252A; border: 2px solid #FFB23F;">
+      <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Подъём ног в висе</span><span class="s tn" style="display: block;">прошлый раз св × 20</span></span>
+      <span class="cnt" style="color: #8F8A80;">0/5</span>
+    </button>
+      <button type="button" class="hd" aria-label="Переместить упражнение" aria-pressed="true" style="background: #23252A; color: #FFB23F;"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="9,3.7 11.3,6 9,8.3 6.7,6"></polygon><polygon points="9,9.7 11.3,12 9,14.3 6.7,12"></polygon><polygon points="9,15.7 11.3,18 9,20.3 6.7,18"></polygon><polygon points="15,3.7 17.3,6 15,8.3 12.7,6"></polygon><polygon points="15,9.7 17.3,12 15,14.3 12.7,12"></polygon><polygon points="15,15.7 17.3,18 15,20.3 12.7,18"></polygon></svg></button>
+    </div>
+    <div class="exw">
+    <button type="button" class="ex" aria-expanded="false">
+      <span style="flex: 1; min-width: 0;"><span class="bs" style="display: block;">Сгибание кистей</span><span class="s tn" style="display: block;">прошлый раз 14 × 10</span></span>
+      <span class="cnt" style="color: #8F8A80;">0/5</span>
+    </button>
+      <button type="button" class="hd" aria-label="Переместить упражнение"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="9,3.7 11.3,6 9,8.3 6.7,6"></polygon><polygon points="9,9.7 11.3,12 9,14.3 6.7,12"></polygon><polygon points="9,15.7 11.3,18 9,20.3 6.7,18"></polygon><polygon points="15,3.7 17.3,6 15,8.3 12.7,6"></polygon><polygon points="15,9.7 17.3,12 15,14.3 12.7,12"></polygon><polygon points="15,15.7 17.3,18 15,20.3 12.7,18"></polygon></svg></button>
+    </div>
+
+    <button type="button" class="bs" style="margin-top: auto; height: 56px; clip-path: polygon(6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px),0 6px); border: none; background: #1A1B1E; color: #FFB23F; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="3.40,12.00 4.90,13.50 9.10,13.50 10.60,12.00 9.10,10.50 4.90,10.50"></polygon><polygon points="13.40,12.00 14.90,13.50 19.10,13.50 20.60,12.00 19.10,10.50 14.90,10.50"></polygon><polygon points="12.00,3.40 10.50,4.90 10.50,9.10 12.00,10.60 13.50,9.10 13.50,4.90"></polygon><polygon points="12.00,13.40 10.50,14.90 10.50,19.10 12.00,20.60 13.50,19.10 13.50,14.90"></polygon></svg>упражнение</button>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
