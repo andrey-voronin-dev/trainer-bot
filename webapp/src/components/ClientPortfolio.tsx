@@ -5,6 +5,7 @@ import type {
   SessionsListResponse, WeekStats, WorkoutSession,
 } from '../api/types'
 import { confirmAction } from '../lib/telegram'
+import { BackIcon, CloseIcon, ForwardIcon } from './Icons'
 import ExerciseProgressChart from './ExerciseProgressChart'
 import PeriodCompare from './PeriodCompare'
 import SessionCard from './SessionCard'
@@ -127,7 +128,7 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
     <div>
       <div className="client-portfolio-header">
         <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '4px 12px' }} onClick={onBack}>
-          ← Назад
+          <span className="ic"><BackIcon size={16} />назад</span>
         </button>
         <div style={{ flex: 1, textAlign: 'center' }}>
           <div style={{ fontWeight: 700, fontSize: 16 }}>{clientName}</div>
@@ -173,9 +174,9 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
           <div className="flex-between mb-8">
             <h3 style={{ margin: 0, fontSize: 14 }}>Неделя</h3>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} onClick={() => setWeekOffset(o => o - 1)}>‹</button>
+              <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} aria-label="Прошлая неделя" onClick={() => setWeekOffset(o => o - 1)}><BackIcon size={16} /></button>
               <span className="hint" style={{ fontSize: 12 }}>{weekStats.week_start_iso}</span>
-              <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} onClick={() => setWeekOffset(o => Math.min(0, o + 1))} disabled={weekOffset === 0}>›</button>
+              <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} aria-label="Следующая неделя" onClick={() => setWeekOffset(o => Math.min(0, o + 1))} disabled={weekOffset === 0}><ForwardIcon size={16} /></button>
             </div>
           </div>
           <div className="week-chart">
@@ -197,7 +198,7 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
           <div className="flex-between mt-8">
             <span className="hint" style={{ fontSize: 12 }}>За неделю</span>
             <span style={{ fontSize: 13, fontWeight: 700 }}>
-              {weekStats.total_sessions_week} трен · {Math.round(weekStats.total_volume_week).toLocaleString()} кг
+              {weekStats.total_sessions_week} трен · {Math.round(weekStats.total_volume_week).toLocaleString('ru-RU')} кг
             </span>
           </div>
         </div>
@@ -267,7 +268,7 @@ export default function ClientPortfolio({ clientId, clientName, onBack }: Props)
               <span style={{ fontSize: 13 }}>{utc(w.logged_at).toLocaleDateString('ru-RU', { timeZone: MSK, day: 'numeric', month: 'short' })}</span>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <strong style={{ color: 'var(--accent2)', fontSize: 13 }}>{w.weight_kg} кг</strong>
-                <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '0 6px', color: 'var(--accent)' }} onClick={() => deleteWeight(w)}>✕</button>
+                <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '0 6px', color: 'var(--accent)' }} aria-label="Удалить замер" onClick={() => deleteWeight(w)}><CloseIcon size={14} /></button>
               </div>
             </div>
           ))}

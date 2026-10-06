@@ -119,8 +119,8 @@ describe('«С чего начать»: the next plan of each participant is cho
     expect(chosenIn(mine)).toEqual(['Следующий по очередиГрудь2 упр. · ещё не делал'])
     expect(chosenIn(ivan)).toEqual(['Следующий по очередиСпина1 упр. · последний раз 30.09'])
     // names in the colours of the workout tabs, only when several people train
-    expect(within(mine).getByRole('heading', { name: 'Я' }).style.getPropertyValue('--person')).toBe('#f59a3d')
-    expect(within(ivan).getByRole('heading', { name: 'Иван' }).style.getPropertyValue('--person')).toBe('#2aa8ff')
+    expect(within(mine).getByRole('heading', { name: 'Я' }).style.getPropertyValue('--person')).toBe('#FFB23F')
+    expect(within(ivan).getByRole('heading', { name: 'Иван' }).style.getPropertyValue('--person')).toBe('#4FD1FF')
     expect(within(mine).queryByText('Ноги')).toBeNull()  // the rest only after «Показать все»
     expect(within(mine).queryByText('Прошедшие')).toBeNull()
 
@@ -202,7 +202,7 @@ describe('Plans are made and changed in «С чего начать»', () => {
     await toSource(true, true)
     const mine = await block('Я')
     fireEvent.click(await within(mine).findByRole('button', { name: 'Показать все' }))
-    fireEvent.click(within(mine).getByRole('button', { name: '+ Новый план' }))
+    fireEvent.click(within(mine).getByRole('button', { name: 'Новый план' }))
 
     const editor = screen.getByRole('dialog', { name: 'Новый план' })
     const save = within(editor).getByRole('button', { name: 'Сохранить' }) as HTMLButtonElement
@@ -210,7 +210,7 @@ describe('Plans are made and changed in «С чего начать»', () => {
     fireEvent.change(within(editor).getByLabelText('Название'), { target: { value: '  Спина ' } })
     expect(save.disabled).toBe(true)  // no exercises yet
 
-    fireEvent.click(within(editor).getByRole('button', { name: '+ Упражнения' }))
+    fireEvent.click(within(editor).getByRole('button', { name: 'Упражнения' }))
     const picker = screen.getByRole('dialog', { name: 'Добавить упражнение' })
     fireEvent.click(within(picker).getByRole('button', { name: /^Подтягивания/ }))
     fireEvent.click(within(picker).getByRole('button', { name: /^Тяга в наклоне/ }))

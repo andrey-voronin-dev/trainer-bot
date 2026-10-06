@@ -11,6 +11,6 @@ describe('App routes', () => {
     render(<App />)
 
     await waitFor(() => expect(window.location.pathname).toBe('/'))
-    expect(await screen.findByText('Тренировка')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'тренировка' })).toBeTruthy()
   })
 })

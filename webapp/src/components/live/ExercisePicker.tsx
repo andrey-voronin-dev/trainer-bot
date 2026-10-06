@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { CheckboxIcon, CloseIcon, PlusIcon } from '../Icons'
 import { api } from '../../api/client'
 import type { DictionaryExercise, ExerciseDictionary } from '../../api/types'
 import { findExact, searchExercises } from '../../lib/dictionary'
@@ -112,7 +113,7 @@ export default function ExercisePicker({
   return (
     <div className={`live-picker${marked.length > 0 ? ' live-picker--with-bar' : ''}`} role="dialog" aria-label="Добавить упражнение">
       <div className="live-picker__top">
-        <button type="button" className="live-icon-btn" aria-label="Закрыть" onClick={onClose}>✕</button>
+        <button type="button" className="live-icon-btn" aria-label="Закрыть" onClick={onClose}><CloseIcon /></button>
         {adding ? (
           <strong className="live-picker__heading">Новое упражнение</strong>
         ) : (
@@ -172,9 +173,10 @@ export default function ExercisePicker({
                     disabled={busy || already}
                     onClick={() => toggleMark(item.name)}
                   >
-                    <span className="pick-mark" aria-hidden="true">{number > 0 ? `✓ ${number}` : ''}</span>
+                    <span className="pick-mark" aria-hidden="true"><CheckboxIcon on={number > 0} size={24} /></span>
                     <span className="pick-name">{item.name}</span>
                     <em>{already ? takenLabel : item.group}</em>
+                    {number > 0 && <span className="pick-ord n" aria-hidden="true">{number}</span>}
                   </button>
                 </li>
               )
@@ -185,11 +187,11 @@ export default function ExercisePicker({
               type="button"
               className="btn btn-secondary live-big"
               onClick={() => { setNewName(query.trim()); setAdding(true) }}
-            >+ Добавить новое: «{query.trim()}»</button>
+            ><span className="ic"><PlusIcon size={16} />Добавить новое: «{query.trim()}»</span></button>
           )}
           {!query.trim() && (
             <button type="button" className="btn btn-ghost live-big" onClick={() => { setNewName(''); setAdding(true) }}>
-              + Добавить новое
+              <span className="ic"><PlusIcon size={16} />Добавить новое</span>
             </button>
           )}
         </>
@@ -198,12 +200,14 @@ export default function ExercisePicker({
       {marked.length > 0 && !adding && (
         <div className="live-picker__bar">
           {others.map(o => (
-            <label key={o.sessionId} className="live-switch">
+            <label key={o.sessionId} className={`live-switch${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`}>
               <input
                 type="checkbox"
+                className="vh"
                 checked={alsoFor.includes(o.sessionId)}
                 onChange={e => toggleAlso(o.sessionId, e.target.checked)}
               />
+              <CheckboxIcon on={alsoFor.includes(o.sessionId)} size={24} />
               <span>И {o.label} тоже</span>
             </label>
           ))}

@@ -5,7 +5,7 @@ import {
   EFFORT_LABELS, exercisesWithSets, formatNumber, formatSets, isNoteWorkout, noteWorkoutText, parseNumber, setsVolume,
 } from '../lib/sets'
 import { confirmAction } from '../lib/telegram'
-import { PencilIcon } from './Icons'
+import { CloseIcon } from './Icons'
 import { MSK, utc } from '../lib/time'
 
 interface Props {
@@ -143,10 +143,10 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
               <span className="hint" style={{ fontSize: 13 }}>{durationMin} мин</span>
             )}
             <button
-              className="btn btn-ghost btn-sm icon-btn"
-              aria-label="Изменить"
+              className="btn btn-ghost btn-sm"
+              style={{ width: 'auto', color: 'var(--accent)' }}
               onClick={() => setEditing(true)}
-            ><PencilIcon size={16} /></button>
+            >Изменить</button>
           </div>
         </div>
 
@@ -195,8 +195,8 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
     <div className="card">
       <div className="flex-between mb-10">
         <span style={{ fontWeight: 600, fontSize: 14 }}>{fmt(session.started_at)}</span>
-        <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} onClick={cancelEdit}>
-          ✕
+        <button className="btn btn-ghost btn-sm" style={{ width: 'auto', padding: '2px 8px' }} aria-label="Закрыть" onClick={cancelEdit}>
+          <CloseIcon size={16} />
         </button>
       </div>
 
@@ -279,7 +279,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
                   aria-label={`Удалить: ${label}`}
                   style={{ width: 'auto', padding: '2px 8px', flexShrink: 0 }}
                   onClick={() => deleteSet(s)}
-                >✕</button>
+                ><CloseIcon size={14} /></button>
               </div>
             )
           })}

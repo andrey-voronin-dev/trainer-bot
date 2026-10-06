@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ExerciseDictionary } from '../../api/types'
-import { GripIcon } from '../Icons'
+import { CloseIcon, GripIcon, PlusIcon } from '../Icons'
 import ExercisePicker from './ExercisePicker'
 import Sheet from './Sheet'
 import { useDragReorder } from './useDragReorder'
@@ -55,7 +55,7 @@ export default function PlanEditor({
     <>
       <div className="live-picker live-picker--with-bar plan-editor" role="dialog" aria-label={title}>
         <div className="live-picker__top" ref={top}>
-          <button type="button" className="live-icon-btn" aria-label="Закрыть" onClick={onClose}>✕</button>
+          <button type="button" className="live-icon-btn" aria-label="Закрыть" onClick={onClose}><CloseIcon /></button>
           <strong className="live-picker__heading">{title}</strong>
         </div>
 
@@ -87,7 +87,7 @@ export default function PlanEditor({
                 className="plan-ex__remove"
                 aria-label={`Убрать «${exercise}»`}
                 onClick={() => setExercises(prev => prev.filter(n => n !== exercise))}
-              >✕</button>
+              ><CloseIcon size={16} /></button>
               <button className="ex__drag" aria-label="Переместить упражнение" {...reorder.handleProps(exercise)}>
                 <GripIcon />
               </button>
@@ -95,7 +95,7 @@ export default function PlanEditor({
           ))}
         </ol>
         <p className="sr-only" aria-live="polite">{reorder.announcement}</p>
-        <button type="button" className="btn btn-secondary live-big" onClick={() => setPicking(true)}>+ Упражнения</button>
+        <button type="button" className="btn btn-secondary live-big" onClick={() => setPicking(true)}><span className="ic"><PlusIcon size={16} />Упражнения</span></button>
         {onDelete && (
           <button type="button" className="live-text-danger plan-editor__delete" onClick={() => setAsking(true)}>
             Удалить план
