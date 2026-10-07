@@ -172,6 +172,26 @@ async def test_sets_are_edited_and_deleted_only_by_owner_or_trainer(api, people,
     assert await _count(session_factory, WorkoutSet) == 0
 
 
+async def test_marks_are_per_set(api, people, session_factory):
+    sid = (await api.post("/api/live", json={}, headers=AS_ANNA)).json()["sessions"][0]["session_id"]
+    first = (await api.post(f"/api/live/sessions/{sid}/sets", json=_set("m1", effort="easy", note="лёгкий"),
+                            headers=AS_ANNA)).json()
+    second = (await api.post(f"/api/live/sessions/{sid}/sets", json=_set("m2", set_no=2), headers=AS_ANNA)).json()
+    assert (first["effort"], first["note"], second["effort"], second["note"]) == ("easy", "лёгкий", None, None)
+
+    marked = (await api.patch(f"/api/live/sets/{second['id']}", json={"effort": "assisted", "note": "страховал"},
+                              headers=AS_ANNA)).json()
+    assert (marked["effort"], marked["note"]) == ("assisted", "страховал")
+    cleared = (await api.patch(f"/api/live/sets/{first['id']}", json={"effort": None, "note": None},
+                               headers=AS_ANNA)).json()
+    assert (cleared["effort"], cleared["note"]) == (None, None)
+    assert (await api.patch(f"/api/live/sets/{first['id']}", json={"effort": "hard"}, headers=AS_ANNA)).status_code == 422
+
+    live = (await api.get("/api/live", headers=AS_ANNA)).json()
+    sets = live["sessions"][0]["exercises"][0]["sets"]
+    assert [(s["effort"], s["note"]) for s in sets] == [(None, None), ("assisted", "страховал")]
+
+
 # --- last time ------------------------------------------------------------
 
 async def test_last_is_from_the_last_finished_session_with_flags(api, people, session_factory):

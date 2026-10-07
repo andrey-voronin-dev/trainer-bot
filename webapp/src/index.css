@@ -76,7 +76,13 @@
 
 html {
   scrollbar-gutter: stable;
+  /* a tap is a tap: no wait for a second tap of a zoom, no grey flash of the webview */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
+
+/* Every button answers the finger at once, before the app (or the server) does anything */
+button:not(:disabled):active { opacity: 0.7; }
 
 body {
   background: var(--bg);

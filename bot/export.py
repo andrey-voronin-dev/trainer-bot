@@ -18,7 +18,7 @@ from bot.db.queries import ordered_sets
 from bot.timefmt import moscow_date, moscow_days_to_utc, utc_iso
 
 EXPORT_FORMAT = "trena-export"
-EXPORT_VERSION = 2  # v2: sessions[].kind
+EXPORT_VERSION = 3  # v2: sessions[].kind; v3: sets[].effort and sets[].note
 DEFAULT_DAYS = 14
 MAX_DAYS = 3650
 
@@ -70,6 +70,7 @@ async def build_export_data(session: AsyncSession, days: int, now: datetime | No
                 "id": s.id, "session_id": ws.id, "exercise": s.exercise, "custom": s.exercise in custom,
                 "order": order.get(s.exercise), "set_no": s.set_no, "weight": s.weight_kg,
                 "per_side": s.per_side, "reps": s.reps, "side": s.side, "warmup": s.warmup, "rpe": s.rpe,
+                "effort": s.effort, "note": s.note,
                 "created_at": utc_iso(s.created_at), "updated_at": utc_iso(s.updated_at),
             })
         for se in ws.exercise_list:

@@ -98,4 +98,31 @@ describe('Home: workout in progress', () => {
     expect(await screen.findByRole('button', { name: /^Записать подход/ })).toBeTruthy()
     expect(document.querySelector('.lb-ex')!.textContent).toBe('Присед')
   })
+
+  it('«Продолжить» opens at once, without waiting for the server; its newer copy replaces the screen', async () => {
+    const running = (exercise: string) => ({
+      joint_id: null, started_at: '2026-10-04T15:32:00Z',
+      sessions: [{
+        session_id: 41, user: { id: 1, first_name: 'Анна' },
+        exercises: [{ exercise, order: 1, effort: null, note: null, last: null, sets: [] }],
+      }],
+    })
+    let answer: (value: unknown) => void = () => {}
+    let calls = 0
+    mockAthlete({
+      '/api/live': () => {
+        calls += 1
+        if (calls === 1) return running('Присед')
+        return new Promise(resolve => { answer = resolve })  // the server is slow now
+      },
+    })
+    render(<Home />)
+    fireEvent.click(await screen.findByRole('button', { name: /^Продолжить/ }))
+
+    expect(screen.getByRole('button', { name: /^Записать подход/ })).toBeTruthy()  // no wait
+    expect(document.querySelector('.lb-ex')!.textContent).toBe('Присед')
+
+    answer(running('Жим лёжа'))  // changed on another device meanwhile
+    await waitFor(() => expect(document.querySelector('.lb-ex')!.textContent).toBe('Жим лёжа'))
+  })
 })

@@ -176,7 +176,7 @@ describe('The scoreboard', () => {
     } finally {
       vi.useRealTimers()
     }
-    expect(screen.getByText('0:41 в зале')).toBeTruthy()
+    expect(screen.getByRole('timer').getAttribute('aria-label')).toBe('0:41 в зале')
     expect(chipNames()).toEqual([CURL, SQUAT])
     expect(chip(CURL).getAttribute('aria-current')).toBe('true')
     expect(chip(SQUAT).textContent).toBe('Присед 0/5')
@@ -202,10 +202,10 @@ describe('Recording a set', () => {
     })
     expect(body).toEqual({
       client_uid: expect.stringMatching(/^[0-9a-f-]{36}$/), exercise: CURL, set_no: 1,
-      weight_kg: 12, per_side: false, reps: 10, side: null, warmup: false,
+      weight_kg: 12, per_side: false, reps: 10, side: null, warmup: false, effort: null, note: null,
     })
     expect(recordButton().textContent).toBe('Записать подход 2')
-    expect(screen.getByRole('status').textContent).toContain('Подход 1 записан · 12 × 10')
+    expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()  // no «Отменить» after a set
     expect(chip(CURL).textContent).toBe('Подъём 1/5')
 
     record()
@@ -257,31 +257,26 @@ describe('Recording a set', () => {
     expect(chipNames()).toEqual([SQUAT])  // the row of exercises is his
   })
 
-  it('«Отменить» deletes the set and the set is planned again', async () => {
-    const { fetchMock } = setup(workout(me(), client()), { 'DELETE /api/live/sets/900': null })
+  it('«назад»: the set before the one on the scoreboard, to fix it; again — the one before that', async () => {
+    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/901': ({ body }: MockRequest) => ({ id: 901, ...body }) })
+    const back = () => screen.getByRole('button', { name: /^Прошлый подход/ }) as HTMLButtonElement
+    expect(back().disabled).toBe(true)  // nothing recorded yet
     record()
-    expect(heading()).toBe(SQUAT)
-    expect(screen.getByRole('status').textContent).toContain('Тренер: подход 1 записан')
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }))
+    fireEvent.click(back())
+    expect(screen.getByText('правка подхода 2')).toBeTruthy()
+    fireEvent.click(back())
+    expect(screen.getByText('правка подхода 1')).toBeTruthy()
+    expect(back().disabled).toBe(true)
 
-    await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
-    await waitFor(() => expect(heading()).toBe(CURL))  // back where the set was recorded
-    expect(recordButton().textContent).toBe('Записать подход 1')
-    expect(screen.queryByRole('status')).toBeNull()
-  })
-
-  it('«Отменить» disappears after 3 seconds', async () => {
-    vi.useFakeTimers()
-    try {
-      setup(workout(me()))
-      record()
-      expect(screen.getByRole('button', { name: 'Отменить' })).toBeTruthy()
-      await vi.advanceTimersByTimeAsync(3000)
-      expect(screen.queryByRole('button', { name: 'Отменить' })).toBeNull()
-    } finally {
-      vi.useRealTimers()
-    }
+    fireEvent.click(screen.getByRole('button', { name: 'Отмена' }))
+    fireEvent.click(back())
+    fireEvent.click(screen.getByRole('button', { name: 'Повторы +1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить подход 2' }))
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/901')).toEqual([{ weight_kg: 12, reps: 11, per_side: false }]))
+    expect(recordButton().textContent).toBe('Записать подход 3')
   })
 
   it('a network error: «Подход 1 не сохранён» with «Повторить», which repeats the same request', async () => {
@@ -323,14 +318,15 @@ describe('Recording a set', () => {
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
   })
 
-  it('«Отменить» after the last set brings the exercise back', async () => {
-    setup(workout(me([exercise(CURL, { last: lastOf(12, 1) }), exercise(TRICEPS, { order: 2 })])), { 'DELETE /api/live/sets/900': null })
+  it('«назад» after the last set of an exercise goes back to that exercise', () => {
+    setup(workout(me([exercise(CURL, { last: lastOf(12, 1) }), exercise(TRICEPS, { order: 2 })])))
     record()
     expect(heading()).toBe(TRICEPS)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Отменить' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Прошлый подход/ }))
 
-    await waitFor(() => expect(heading()).toBe(CURL))
+    expect(heading()).toBe(CURL)
+    expect(screen.getByText('правка подхода 1')).toBeTruthy()
   })
 
   it('a chip in the row puts that exercise on the scoreboard; all done — «Ещё подход»', () => {
@@ -443,7 +439,6 @@ describe('«План»: the whole workout in a sheet', () => {
     expect(screen.getByLabelText('сейчас правая')).toBeTruthy()
 
     record()
-    expect(screen.getByRole('status').textContent).toContain('Правая записана · 25 × 10')
     expect(screen.getByLabelText('сейчас левая')).toBeTruthy()
     expect(recordButton().textContent).toBe('Записать подход 1')
     record()
@@ -513,28 +508,49 @@ describe('«План»: the whole workout in a sheet', () => {
 })
 
 describe('«Пометки»', () => {
-  it('effort and note of the exercise go in one PATCH; «Разминка» marks this set', async () => {
-    const url = `PATCH /api/live/sessions/41/exercises/${encodeURIComponent(CURL)}`
-    const marked = (fields: object) => ({ ...me(), exercises: [{ ...exercise(CURL), ...fields }] })
-    const { fetchMock } = setup(workout(me()), { [url]: ({ body }: MockRequest) => marked(body) })
+  const sheet = () => screen.getByRole('dialog', { name: 'Пометки' })
+  const openMarks = () => fireEvent.click(screen.getByRole('button', { name: 'пометки' }))
 
-    fireEvent.click(screen.getByRole('button', { name: 'пометки' }))
-    const sheet = screen.getByRole('dialog', { name: 'Пометки' })
-    expect(within(sheet).getByText(`${CURL} · подход 1`)).toBeTruthy()
-    fireEvent.click(within(sheet).getByRole('button', { name: 'отказ с первого' }))
-    fireEvent.change(within(sheet).getByLabelText('Заметка'), { target: { value: 'локти прижать' } })
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Разминка' }))
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Сохранить' }))
+  it('marks belong to a set: a set not recorded yet takes them with «Записать»', async () => {
+    const { fetchMock } = setup(workout(me()))
+    openMarks()
+    expect(within(sheet()).getByText(`${CURL} · подход 1`)).toBeTruthy()
+    expect(within(sheet()).getByRole('button', { name: 'Подход 1' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'отказ с первого' }))
+    fireEvent.change(within(sheet()).getByLabelText('Заметка к подходу'), { target: { value: 'локти прижать' } })
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Разминка' }))
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Сохранить' }))
 
-    await waitFor(() => expect(bodiesOf(fetchMock, url)).toEqual([{ effort: 'fail_first', note: 'локти прижать' }]))
+    record()
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(2))
+    const [first, second] = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
+    expect([first.warmup, first.effort, first.note]).toEqual([true, 'fail_first', 'локти прижать'])
+    expect([second.warmup, second.effort, second.note]).toEqual([false, null, null])  // the next set has its own
+    expect(requests(fetchMock).some(r => r.startsWith('PATCH /api/live/sessions/'))).toBe(false)  // nothing on the exercise
+
+    openPlan()
+    expect(within(rows(CURL)[0]).getByText('отказ с первого')).toBeTruthy()
+    expect(within(rows(CURL)[0]).getByText('заметка')).toBeTruthy()
+  })
+
+  it('a recorded set: another number in the row, its marks go in a PATCH of that set', async () => {
+    const { fetchMock } = setup(workout(me()), { 'PATCH /api/live/sets/900': ({ body }: MockRequest) => ({ id: 900, ...body }) })
     record()
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
-    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')[0].warmup).toBe(true)
 
-    fireEvent.click(screen.getByRole('button', { name: 'пометки' }))
-    const again = screen.getByRole('dialog', { name: 'Пометки' })
-    expect(within(again).getByRole('button', { name: 'отказ с первого' }).getAttribute('aria-pressed')).toBe('true')
-    expect((within(again).getByLabelText('Заметка') as HTMLTextAreaElement).value).toBe('локти прижать')
+    openMarks()
+    expect(within(sheet()).getByRole('button', { name: 'Подход 2' }).getAttribute('aria-pressed')).toBe('true')  // on the scoreboard
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Подход 1' }))
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'с помощью' }))
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Сохранить' }))
+
+    await waitFor(() => expect(bodiesOf(fetchMock, 'PATCH /api/live/sets/900')).toEqual([{ warmup: false, effort: 'assisted', note: null }]))
+    openMarks()
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Подход 1' }))
+    expect(within(sheet()).getByRole('button', { name: 'с помощью' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(within(sheet()).getByRole('button', { name: 'Подход 2' }))
+    expect(within(sheet()).getByRole('button', { name: 'с помощью' }).getAttribute('aria-pressed')).toBe('false')
   })
 })
 

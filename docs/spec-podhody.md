@@ -50,10 +50,13 @@
 | `side` | str(1) null | `R` / `L` / null |
 | `warmup` | bool, default False | разминочный |
 | `rpe` | float null | только если назван явно; экран его не спрашивает |
+| `effort` | str(16) null | пометка подхода: `easy` / `fail_first` / `assisted` (с 2026-10-07) |
+| `note` | str(512) null | заметка к подходу (с 2026-10-07) |
 | `client_uid` | str(36) unique | генерирует экран; повторный POST с тем же uid возвращает существующую строку |
 | `created_at`, `updated_at` | datetime UTC | |
 
-**`session_exercises`** — список упражнений тренировки и отметки на упражнение.
+**`session_exercises`** — список упражнений тренировки. `effort` и `note` здесь — отметки на всё
+упражнение, как было до 2026-10-07; новые отметки ставятся на подход (`workout_sets.effort`, `.note`).
 
 | колонка | тип | смысл |
 |---|---|---|
@@ -142,9 +145,9 @@
 | `POST /live` `{participants: [user_id], sources: [{user_id, plan_id \| session_id \| ничего}]}` | создать по одной `WorkoutSession` на участника (`finished_at = null`, общий `joint_id`, если участников больше одного, `created_by` = текущий); список упражнений у каждого — из **его** источника (PR E), без источника — пустой; `plan_id` — из плана, у тренировки с прошедшей — её `plan_id`. Участники, кроме себя, — только тренер (иначе 403); источник — тренер любой, клиент только свой (чужой — 404); `user_id` не из участников, два источника на человека, `plan_id` вместе с `session_id`, `sources` вместе с `source` — 422. Старое поле `source: {session_id} \| {template_id}` (одно на всех) работает как раньше. Если незавершённая уже есть — 409 с её id |
 | `POST /live/sessions/{sid}/exercises` `{exercise}` | добавить упражнение в конец |
 | `PUT /live/sessions/{sid}/exercises` `[exercise, …]` | новый порядок; убранные удаляются вместе с подходами (только если подходов нет — иначе 409) |
-| `PATCH /live/sessions/{sid}/exercises/{name}` `{effort?, note?}` | отметки на упражнение |
-| `POST /live/sessions/{sid}/sets` `{client_uid, exercise, set_no, weight_kg, per_side, reps, side, warmup}` | записать подход, идемпотентно по `client_uid` |
-| `PATCH /live/sets/{id}`, `DELETE /live/sets/{id}` | поправить, удалить (в том числе «Отменить» после ✓) |
+| `PATCH /live/sessions/{sid}/exercises/{name}` `{effort?, note?}` | отметки на упражнение (старые; приложение с 2026-10-07 ставит их на подход) |
+| `POST /live/sessions/{sid}/sets` `{client_uid, exercise, set_no, weight_kg, per_side, reps, side, warmup, effort?, note?}` | записать подход, идемпотентно по `client_uid` |
+| `PATCH /live/sets/{id}`, `DELETE /live/sets/{id}` | поправить (`effort`, `note` — `null` снимает), удалить |
 | `GET /live/last?user_id=&exercise=` | подходы этого человека в этом упражнении в его **последней завершённой** тренировке: `{date, sets: [{weight_kg, per_side, reps, side, warmup}]}` или `null` |
 | `GET /live/last-all?user_id=` | («Табло») самый тяжёлый подход последней **завершённой** тренировки по каждому упражнению человека: `[{exercise, date, weight_kg, reps}]` (`per_side` уже ×2, разминка — только если других подходов нет). Права как у `/live/last` |
 | `GET /goal`, `PUT /goal {goal}` | («Табло») цель недели и серия: `{goal, done, streak, best, week_start}`; цель 1–7 |
@@ -455,8 +458,12 @@ Mini App (URL — новая настройка `WEBAPP_URL`; если она п
 `"other"`. Больше в формате ничего не меняется; импорт на той стороне читает и v1, и v2.
 У тренировки-заметки `kind` — `boxing` / `other`, текст — в `note`, подходов в `sets` нет.
 
+**Версия 3 (2026-10-07):** пометки на подход — у каждой записи `sets` поля `effort`
+(`easy` / `fail_first` / `assisted` или `null`) и `note`. `exercise_notes` остаются для старых
+тренировок с отметкой на всё упражнение.
+
 ```json
-{ "format": "trena-export", "version": 2,
+{ "format": "trena-export", "version": 3,
   "generated_at": "2026-10-04T18:00:00Z", "from": "2026-09-20", "to": "2026-10-04",
   "people":   [{"tg_id": 1, "name": "…", "username": "…"}],
   "sessions": [{"id": 41, "tg_id": 1, "date": "2026-10-04", "started_at": "…Z",
@@ -465,6 +472,7 @@ Mini App (URL — новая настройка `WEBAPP_URL`; если она п
   "sets":     [{"id": 900, "session_id": 41, "exercise": "Присед", "custom": false,
                 "order": 1, "set_no": 1, "weight": 55, "per_side": true, "reps": 6,
                 "side": null, "warmup": false, "rpe": null,
+                "effort": "assisted", "note": null,
                 "created_at": "…Z", "updated_at": "…Z"}],
   "exercise_notes": [{"session_id": 41, "exercise": "Присед", "effort": "assisted", "note": null}],
   "bodyweight": [{"id": 77, "tg_id": 1, "date": "2026-10-04", "logged_at": "…Z", "weight": 77.4}],

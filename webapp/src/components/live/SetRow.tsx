@@ -1,5 +1,6 @@
 import { useRef, type CSSProperties } from 'react'
 import type { Row } from '../../lib/liveRows'
+import { EFFORT_LABELS } from '../../lib/sets'
 import { CheckIcon } from '../Icons'
 
 interface Props {
@@ -65,6 +66,8 @@ export default function SetRow({ row, number, current, color, onTap, onLongPress
         <span className="t-s sr__no">{number}{side && <em>{side}</em>}</span>
         <span className="n n24 sr__value">{weight}<span className="sr__x">×</span>{row.reps}</span>
         {row.warmup && <span className="sr__tag">разминка</span>}
+        {row.effort && <span className="sr__tag">{EFFORT_LABELS[row.effort]}</span>}
+        {row.note && <span className="sr__tag" title={row.note}>заметка</span>}
         {row.status === 'failed' && <span className="sr__failed">не сохранено · повторить</span>}
         {row.status === 'saved' && <span className="sr__done" role="img" aria-label="записан"><CheckIcon size={20} /></span>}
         {row.status === 'saving' && <span className="sr__done sr__done--pending" role="img" aria-label="сохраняется"><CheckIcon size={20} /></span>}

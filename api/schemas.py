@@ -18,6 +18,8 @@ class WorkoutSetSchema(BaseModel):
     side: str | None
     warmup: bool
     rpe: float | None
+    effort: str | None = None
+    note: str | None = None
     client_uid: str
 
 
@@ -338,6 +340,8 @@ class NewSetRequest(BaseModel):
     side: Literal["R", "L"] | None = None
     warmup: bool = False
     rpe: float | None = Field(default=None, ge=0, le=10)
+    effort: Literal["easy", "fail_first", "assisted"] | None = None
+    note: str | None = Field(default=None, max_length=512)
 
 
 class PatchSetRequest(BaseModel):
@@ -348,6 +352,8 @@ class PatchSetRequest(BaseModel):
     side: Literal["R", "L"] | None = None
     warmup: bool | None = None
     rpe: float | None = Field(default=None, ge=0, le=10)
+    effort: Literal["easy", "fail_first", "assisted"] | None = None  # null clears it
+    note: str | None = Field(default=None, max_length=512)  # null clears it
 
 
 class LastSet(BaseModel):
@@ -382,6 +388,8 @@ class LiveSet(BaseModel):
     side: str | None
     warmup: bool
     rpe: float | None
+    effort: str | None = None
+    note: str | None = None
     client_uid: str
 
 

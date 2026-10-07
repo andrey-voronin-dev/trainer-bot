@@ -1,62 +1,84 @@
 import { useState } from 'react'
 import type { Effort } from '../../api/types'
+import type { SetMarks } from '../../lib/liveRows'
 import { EFFORT_LABELS } from '../../lib/sets'
 import Sheet from './Sheet'
 
-export interface Marks {
-  warmup: boolean
-  effort: Effort | null
-  note: string | null
+/** A set of the exercise as the sheet lists it. */
+export interface MarkableSet extends SetMarks {
+  key: string
+  label: string  // «2», «2п»
 }
 
 interface Props {
   exercise: string
-  setLabel: string | null  // «подход 3»; null when there is no set to mark
-  initial: Marks
-  onSave: (marks: Marks) => void
+  sets: MarkableSet[]
+  initialKey: string  // the set on the scoreboard
+  onSave: (changed: (SetMarks & { key: string })[]) => void
   onClose: () => void
 }
 
-/** «Пометки» (TR20, CL14): this set is a warm-up; how the exercise went (легко / отказ с
- *  первого / с помощью); a note. Nothing is sent until «Сохранить». */
-export default function MarksSheet({ exercise, setLabel, initial, onSave, onClose }: Props) {
-  const [warmup, setWarmup] = useState(initial.warmup)
-  const [effort, setEffort] = useState<Effort | null>(initial.effort)
-  const [note, setNote] = useState(initial.note ?? '')
+const same = (a: SetMarks, b: SetMarks) => a.warmup === b.warmup && a.effort === b.effort && a.note === b.note
 
+/** «Пометки» (TR20, CL14), per set: which set, warm-up, how it went (легко / отказ с первого /
+ *  с помощью), a note. Starts on the set on the scoreboard; the row of numbers switches to
+ *  another one, and what was ticked on each stays until «Сохранить» sends all of them. */
+export default function MarksSheet({ exercise, sets, initialKey, onSave, onClose }: Props) {
+  const [key, setKey] = useState(initialKey)
+  const [drafts, setDrafts] = useState<Record<string, SetMarks>>(() =>
+    Object.fromEntries(sets.map(s => [s.key, { warmup: s.warmup, effort: s.effort, note: s.note }])))
+  const current = drafts[key]
+  const change = (patch: Partial<SetMarks>) => setDrafts(d => ({ ...d, [key]: { ...d[key], ...patch } }))
+
+  function save() {
+    const changed = sets
+      .map(s => ({ key: s.key, ...drafts[s.key], note: drafts[s.key].note?.trim() || null }))
+      .filter(d => !same(d, sets.find(s => s.key === d.key)!))
+    onSave(changed)
+  }
+
+  const label = sets.find(s => s.key === key)?.label ?? ''
   return (
-    <Sheet title="Пометки" subtitle={[exercise, setLabel].filter(Boolean).join(' · ')} onClose={onClose} tall>
-      {setLabel && (
-        <>
-          <span className="t-l">Этот подход</span>
-          <button type="button" className="mk t-c4" aria-pressed={warmup} onClick={() => setWarmup(w => !w)}>Разминка</button>
-        </>
-      )}
-      <span className="t-l">Упражнение</span>
-      <div className="mk-row" role="group" aria-label="Как прошло упражнение">
+    <Sheet title="Пометки" subtitle={`${exercise} · подход ${label}`} onClose={onClose} tall>
+      <span className="t-l">Подход</span>
+      <div className="mk-sets" role="group" aria-label="Подход">
+        {sets.map(s => {
+          const d = drafts[s.key]
+          return (
+            <button
+              key={s.key}
+              type="button"
+              className={`mk mk-set t-c4${d.effort || d.note || d.warmup ? ' mk-set--marked' : ''}`}
+              aria-pressed={s.key === key}
+              aria-label={`Подход ${s.label}`}
+              onClick={() => setKey(s.key)}
+            >{s.label}</button>
+          )
+        })}
+      </div>
+      <button type="button" className="mk t-c4" aria-pressed={current.warmup} onClick={() => change({ warmup: !current.warmup })}>
+        Разминка
+      </button>
+      <div className="mk-row" role="group" aria-label="Как прошёл подход">
         {(Object.keys(EFFORT_LABELS) as Effort[]).map(e => (
           <button
             key={e}
             type="button"
             className="mk t-c4"
-            aria-pressed={effort === e}
-            onClick={() => setEffort(effort === e ? null : e)}
+            aria-pressed={current.effort === e}
+            onClick={() => change({ effort: current.effort === e ? null : e })}
           >{EFFORT_LABELS[e]}</button>
         ))}
       </div>
-      <label className="t-l" htmlFor="exercise-note">Заметка</label>
+      <label className="t-l" htmlFor="set-note">Заметка к подходу</label>
       <textarea
-        id="exercise-note"
+        id="set-note"
         className="t-field mk-note"
-        value={note}
+        value={current.note ?? ''}
         maxLength={512}
-        onChange={e => setNote(e.target.value)}
+        onChange={e => change({ note: e.target.value })}
       />
-      <button
-        type="button"
-        className="t-main"
-        onClick={() => onSave({ warmup, effort, note: note.trim() || null })}
-      >Сохранить</button>
+      <button type="button" className="t-main" onClick={save}>Сохранить</button>
     </Sheet>
   )
 }
