@@ -4,7 +4,7 @@
  *
  *  The app has no «вес на сторону»: a weight is always the full weight. Sets stored per side
  *  (older ones) come in doubled; new sets go with per_side: false. */
-import type { LastSet, LiveExercise, LiveSet } from '../api/types'
+import type { Effort, LastSet, LiveExercise, LiveSet } from '../api/types'
 
 export type RowStatus = 'planned' | 'saving' | 'saved' | 'failed'
 
@@ -19,6 +19,17 @@ export interface Row {
   reps: number
   side: 'R' | 'L' | null
   warmup: boolean
+  effort: Effort | null  // «Пометки» of this set
+  note: string | null
+  /** When «Записать» was pressed on this screen (ms); sets loaded from the server have null. */
+  recordedAt: number | null
+}
+
+/** What «Пометки» changes on a set. */
+export interface SetMarks {
+  warmup: boolean
+  effort: Effort | null
+  note: string | null
 }
 
 export interface ExercisePlan {
@@ -51,7 +62,10 @@ export function newUid(): string {
 
 /** A new planned row; only the set's values are taken from `fields`, never its identity. */
 function plannedRow({ weight, reps, side, warmup }: Pick<Row, 'weight' | 'reps' | 'side' | 'warmup'>): Row {
-  return { key: nextKey(), uid: newUid(), status: 'planned', setId: null, setNo: null, weight, reps, side, warmup }
+  return {
+    key: nextKey(), uid: newUid(), status: 'planned', setId: null, setNo: null, weight, reps, side, warmup,
+    effort: null, note: null, recordedAt: null,
+  }
 }
 
 /** A weight as the app shows it: a per-side weight of an older set counts twice. */
@@ -63,6 +77,7 @@ export function savedRow(set: LiveSet): Row {
   return {
     key: nextKey(), uid: set.client_uid, status: 'saved', setId: set.id, setNo: set.set_no,
     weight: fullWeight(set), reps: set.reps, side: set.side, warmup: set.warmup,
+    effort: set.effort ?? null, note: set.note ?? null, recordedAt: null,
   }
 }
 
@@ -126,6 +141,10 @@ export function toggleWarmup(plan: ExercisePlan, key: string): ExercisePlan {
   return row ? update(plan, key, { warmup: !row.warmup }) : plan
 }
 
+export function setMarks(plan: ExercisePlan, key: string, marks: SetMarks): ExercisePlan {
+  return update(plan, key, marks)
+}
+
 export function removeRow(plan: ExercisePlan, key: string): ExercisePlan {
   return { ...plan, rows: plan.rows.filter(r => r.key !== key) }
 }
@@ -161,7 +180,7 @@ export function nextSetNo(plan: ExercisePlan): number {
 export function markSending(plan: ExercisePlan, key: string): ExercisePlan {
   const row = plan.rows.find(r => r.key === key)
   if (!row) return plan
-  return update(plan, key, { status: 'saving', setNo: row.setNo ?? nextSetNo(plan) })
+  return update(plan, key, { status: 'saving', setNo: row.setNo ?? nextSetNo(plan), recordedAt: Date.now() })
 }
 
 export function markSaved(plan: ExercisePlan, key: string, set: LiveSet): ExercisePlan {
@@ -170,15 +189,6 @@ export function markSaved(plan: ExercisePlan, key: string, set: LiveSet): Exerci
 
 export function markFailed(plan: ExercisePlan, key: string): ExercisePlan {
   return update(plan, key, { status: 'failed' })
-}
-
-/** «Отменить»: the row is planned again. A set deleted on the server needs a fresh
- *  client_uid; one that never got through keeps its uid, so if it did reach the server
- *  after all, the next «Записать» returns that set instead of making a second one. */
-export function markUndone(plan: ExercisePlan, key: string, keepUid = false): ExercisePlan {
-  const row = plan.rows.find(r => r.key === key)
-  if (!row) return plan
-  return update(plan, key, { status: 'planned', setId: null, setNo: null, uid: keepUid ? row.uid : newUid() })
 }
 
 /** The row as a set for formatting and volume (rows without a weight count as 0). */
@@ -202,6 +212,12 @@ export function lastTop(ex: LiveExercise): { weight: number; reps: number } | nu
     if (better) best = c
   }
   return best && { weight: best.weight, reps: best.reps }
+}
+
+/** The order sets were recorded in: on this screen by the moment «Записать» was pressed,
+ *  before that by the server's id (those are all older). */
+export function recordedOrder(r: Row): number {
+  return r.recordedAt ?? r.setId ?? 0
 }
 
 export function recordedCount(plan: ExercisePlan): number {

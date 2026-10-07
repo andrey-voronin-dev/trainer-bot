@@ -1,23 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { api } from '../../api/client'
 import type {
-  Effort, ExerciseDictionary, LiveExercise, LiveSession, LiveSet, LiveWorkout as Live, NewSetRequest,
+  ExerciseDictionary, LiveExercise, LiveSession, LiveSet, LiveWorkout as Live, NewSetRequest,
 } from '../../api/types'
 import {
-  activeRow, addRow, initialPlan, isRecorded, lastTop, markFailed, markSaved, markSending, markUndone,
-  removeRow, setNumber, setReps, setSides, setWeight, toggleWarmup,
-  type ExercisePlan, type Row,
+  activeRow, addRow, initialPlan, isRecorded, lastTop, markFailed, markSaved, markSending, recordedOrder,
+  removeRow, setMarks, setNumber, setReps, setSides, setWeight, toggleWarmup,
+  type ExercisePlan, type Row, type SetMarks,
 } from '../../lib/liveRows'
 import { toneOf, type PersonTone } from '../../lib/people'
 import { formatNumber, parseNumber } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
 import { dayMonth, mskDate, mskTime, utc } from '../../lib/time'
 import Digits from '../Digits'
-import { BackIcon, CheckIcon, PlusIcon, SwapIcon } from '../Icons'
+import { BackIcon, PlusIcon, SwapIcon } from '../Icons'
 import ExercisePicker, { AddExercisesError } from './ExercisePicker'
 import FinishSheet from './FinishSheet'
 import { useLastTops } from './lastTops'
-import MarksSheet, { type Marks } from './MarksSheet'
+import MarksSheet from './MarksSheet'
 import PlanSheet from './PlanSheet'
 import { dsegNumber } from './SetRow'
 import Sheet from './Sheet'
@@ -30,8 +30,6 @@ interface Props {
   /** «Удалить тренировку»: the workout is gone, as if it had never been started. */
   onDeleted: () => void
 }
-
-export const UNDO_MS = 3000
 
 type Plans = Record<string, ExercisePlan>
 
@@ -97,15 +95,6 @@ export function shortNames(names: string[]): Record<string, string> {
   return out
 }
 
-interface Undo {
-  planKey: string
-  rowKey: string
-  label: string
-  personIdx: number
-  sessionId: number
-  view: PersonView  // as it was before the set moved the scoreboard on
-}
-
 interface Selection {
   planKey: string
   rowKey: string
@@ -139,6 +128,22 @@ const isDone = (r: Row) => r.status === 'saved' || r.status === 'saving'
 function elapsed(startedAt: string, now: number): string {
   const minutes = Math.max(0, Math.floor((now - utc(startedAt).getTime()) / 60_000))
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`
+}
+
+/** The time in the gym in the middle of the header. It ticks on its own, so the rest of the
+ *  screen is not drawn again every second. */
+function Clock({ startedAt }: { startedAt: string }) {
+  const [text, setText] = useState(() => elapsed(startedAt, Date.now()))
+  useEffect(() => {
+    const timer = window.setInterval(() => setText(elapsed(startedAt, Date.now())), 1000)
+    return () => window.clearInterval(timer)
+  }, [startedAt])
+  return (
+    <div className="lw-clock" role="timer" aria-label={`${text} в зале`}>
+      <span className="n n32 lw-clock__time" aria-hidden="true">{text}</span>
+      <span className="t-s" aria-hidden="true">в зале</span>
+    </div>
+  )
 }
 
 /** One person's scoreboard: the exercise, «прошлый раз», the weight in cells as big as the room
@@ -249,8 +254,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const [alternate, setAlternate] = useState(initial.sessions.length > 1)
   const [selected, setSelected] = useState<Selection | null>(null)
   const [draft, setDraft] = useState<{ weight: number | null; reps: number } | null>(null)
-  const [undo, setUndo] = useState<Undo | null>(null)
-  const undoTimer = useRef<number | null>(null)
   const pending = useRef(new Map<string, Promise<LiveSet | null>>())
   const [sheet, setSheet] = useState<SheetState>(null)
   const [planOpen, setPlanOpen] = useState(false)
@@ -258,16 +261,10 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [now, setNow] = useState(() => Date.now())
   const orders = useRef(new Map<number, OrderSync>())
 
   useEffect(() => {
     api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
-    const clock = window.setInterval(() => setNow(Date.now()), 30_000)
-    return () => {
-      window.clearInterval(clock)
-      if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
-    }
   }, [])
 
   // «Свернуть» is Telegram's back button; outside Telegram a ‹ in the header does it.
@@ -417,7 +414,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   function send(sessionId: number, exerciseName: string, pk: string, row: Row): Promise<LiveSet | null> {
     const body: NewSetRequest = {
       client_uid: row.uid, exercise: exerciseName, set_no: row.setNo!, weight_kg: row.weight!,
-      per_side: false, reps: row.reps, side: row.side, warmup: row.warmup,
+      per_side: false, reps: row.reps, side: row.side, warmup: row.warmup, effort: row.effort, note: row.note,
     }
     const request = api.post<LiveSet>(`/api/live/sessions/${sessionId}/sets`, body).then(
       saved => { mutate(pk, p => markSaved(p, row.key, saved)); return saved },
@@ -434,16 +431,9 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   function record(exercise: string, row: Row) {
     if (row.weight === null) return
     const pk = planKey(sid, exercise)
-    const before = viewsRef.current[sid] ?? NO_VIEW
     const updated = mutate(pk, p => markSending(p, row.key))
     const sending = updated.rows.find(r => r.key === row.key)!
-    const n = setNumber(updated, sending)
-    const what = sending.side === 'R' ? 'правая записана' : sending.side === 'L' ? 'левая записана' : `подход ${n} записан`
     tg?.HapticFeedback?.impactOccurred('medium')
-    showUndo({
-      planKey: pk, rowKey: row.key, personIdx, sessionId: sid, view: before,
-      label: `${many ? `${labelOf(session)}: ` : ''}${what} · ${dsegNumber(sending.weight ?? 0)} × ${sending.reps}`,
-    })
     resetEditor()
     if (!activeRow(updated)) {
       // The last planned set: the next exercise with sets to do goes on the scoreboard.
@@ -467,38 +457,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     void send(sessionId, exercise, pk, again)
   }
 
-  function showUndo(u: Undo) {
-    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
-    setUndo(u)
-    undoTimer.current = window.setTimeout(() => setUndo(null), UNDO_MS)
-  }
-
-  function hideUndo() {
-    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current)
-    setUndo(null)
-  }
-
-  async function undoLast() {
-    if (!undo) return
-    const u = undo
-    hideUndo()
-    const saved = await (pending.current.get(u.rowKey) ?? Promise.resolve(null))
-    const row = plansRef.current[u.planKey]?.rows.find(r => r.key === u.rowKey)
-    const setId = row?.setId ?? saved?.id ?? null
-    if (setId !== null) {
-      try {
-        await api.delete(`/api/live/sets/${setId}`)
-      } catch (e) {
-        setError(`Не удалось отменить: ${e instanceof Error ? e.message : 'ошибка сети'}`)
-        return
-      }
-    }
-    mutate(u.planKey, p => markUndone(p, u.rowKey, setId === null))
-    setView(u.sessionId, () => u.view)
-    setPersonIdx(u.personIdx)
-    resetEditor()
-  }
-
   // ── Editing ─────────────────────────────────────────────────────────
 
   /** A set tapped in «План»: a failed one is sent again; another one goes on the scoreboard
@@ -506,13 +464,47 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   function tapRow(exercise: string, row: Row) {
     if (row.status === 'failed') { retry(sid, exercise, row); return }
     if (row.status === 'saving') return
+    setPlanOpen(false)
+    selectRow(exercise, row)
+  }
+
+  /** The set goes on the scoreboard to be edited (the next set to record just goes back to recording). */
+  function selectRow(exercise: string, row: Row) {
     const pk = planKey(sid, exercise)
     setView(sid, v => ({ ...v, current: exercise }))
-    setPlanOpen(false)
     const first = activeRow(plansRef.current[pk])
     if (row.key === first?.key) { resetEditor(); return }
     setSelected({ planKey: pk, rowKey: row.key })
-    setDraft(row.status === 'saved' ? { weight: row.weight, reps: row.reps } : null)
+    setDraft(isRecorded(row) ? { weight: row.weight, reps: row.reps } : null)
+  }
+
+  /** «Прошлый подход»: the set recorded before the one on the scoreboard, in the order they
+   *  were recorded — after the last set of an exercise that is in the exercise just left. */
+  function previousSet(): { exercise: string; row: Row } | null {
+    const done: { exercise: string; row: Row }[] = []
+    for (const ex of session.exercises) {
+      for (const row of plans[planKey(sid, ex.exercise)]?.rows ?? []) {
+        if (row.status === 'saved' || row.status === 'saving') done.push({ exercise: ex.exercise, row })
+      }
+    }
+    done.sort((a, b) => recordedOrder(a.row) - recordedOrder(b.row))
+    if (!editingRecorded || !target) return done[done.length - 1] ?? null
+    const at = done.findIndex(d => d.row.key === target.key)
+    return at > 0 ? done[at - 1] : null
+  }
+
+  function goBack() {
+    const prev = previousSet()
+    if (!prev) return
+    tg?.HapticFeedback?.selectionChanged()
+    selectRow(prev.exercise, prev.row)
+  }
+
+  /** The server id of a recorded set; one still being sent is waited for. */
+  async function setIdOf(row: Row): Promise<number | null> {
+    if (row.setId !== null) return row.setId
+    const saved = await (pending.current.get(row.key) ?? Promise.resolve(null))
+    return saved?.id ?? null
   }
 
   function changeWeight(value: number) {
@@ -530,10 +522,12 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   }
 
   async function saveRecordedEdit() {
-    if (!target || !targetKey || !draft || target.setId === null || draft.weight === null) return
+    if (!target || !targetKey || !draft || draft.weight === null) return
     try {
+      const setId = await setIdOf(target)
+      if (setId === null) throw new Error('подход не дошёл до сервера')
       // the weight on the screen is the full weight: an older per-side set becomes a plain one
-      await api.patch<LiveSet>(`/api/live/sets/${target.setId}`, { weight_kg: draft.weight, reps: draft.reps, per_side: false })
+      await api.patch<LiveSet>(`/api/live/sets/${setId}`, { weight_kg: draft.weight, reps: draft.reps, per_side: false })
       mutate(targetKey, p => setReps(setWeight(p, target.key, draft.weight), target.key, draft.reps))
       resetEditor()
     } catch (e) {
@@ -570,30 +564,29 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     mutate(planKey(sid, exercise), p => removeRow(p, row.key))
   }
 
-  // ── Exercise marks, list ────────────────────────────────────────────
+  // ── Set marks, list ─────────────────────────────────────────────────
 
-  async function markExercise(exercise: string, change: { effort?: Effort | null; note?: string | null }) {
-    try {
-      const updated = await api.patch<LiveSession>(
-        `/api/live/sessions/${sid}/exercises/${encodeURIComponent(exercise)}`, change,
-      )
-      applySession(updated)
-      tg?.HapticFeedback?.selectionChanged()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-    }
-  }
-
-  /** «Пометки» → «Сохранить»: only what changed goes to the server. */
-  async function saveMarks(marks: Marks) {
+  /** «Пометки» → «Сохранить»: the sets whose marks changed. A set not recorded yet keeps them
+   *  until «Записать»; a recorded one gets them on the server. */
+  async function saveMarks(exercise: string, changed: (SetMarks & { key: string })[]) {
     setSheet(null)
-    const ex = currentName ? session.exercises.find(e => e.exercise === currentName) : undefined
-    if (!ex) return
-    if (target && targetKey === currentKey && marks.warmup !== target.warmup) await toggleRowWarmup(ex.exercise, target)
-    const change: { effort?: Effort | null; note?: string | null } = {}
-    if (marks.effort !== ex.effort) change.effort = marks.effort
-    if (marks.note !== ex.note) change.note = marks.note
-    if (Object.keys(change).length > 0) await markExercise(ex.exercise, change)
+    const pk = planKey(sid, exercise)
+    for (const { key, ...marks } of changed) {
+      const row = plansRef.current[pk]?.rows.find(r => r.key === key)
+      if (!row) continue
+      if (row.status === 'saved' || row.status === 'saving') {
+        try {
+          const setId = await setIdOf(row)
+          if (setId === null) throw new Error('подход не дошёл до сервера')
+          await api.patch<LiveSet>(`/api/live/sets/${setId}`, marks)
+        } catch (e) {
+          setError(`Пометки не сохранились: ${e instanceof Error ? e.message : 'ошибка сети'}`)
+          return
+        }
+      }
+      mutate(pk, p => setMarks(p, key, marks))
+    }
+    if (changed.length > 0) tg?.HapticFeedback?.selectionChanged()
   }
 
   /** Whether something is in progress for the person: the exercise on their scoreboard has sets to do. */
@@ -662,7 +655,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       applySession(updated)
       setView(sid, v => ({ current: v.current === exercise ? null : v.current, expanded: v.expanded.filter(n => n !== exercise) }))
       if (selected?.planKey === pk) resetEditor()
-      if (undo?.planKey === pk) hideUndo()
       tg?.HapticFeedback?.notificationOccurred('success')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Ошибка')
@@ -753,13 +745,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
         <button type="button" className="lw-status__btn t-c4" onClick={resetEditor}>Отмена</button>
       </div>
     )
-  } else if (undo) {
-    status = (
-      <div className="lw-status t-c6" role="status">
-        <span className="t-bs t-tn" style={{ flex: 1 }}>{undo.label[0].toUpperCase() + undo.label.slice(1)}</span>
-        <button type="button" className="lw-status__btn t-c4" onClick={undoLast}>Отменить</button>
-      </div>
-    )
   }
 
   let main: ReactNode
@@ -779,7 +764,6 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
         disabled={target.weight === null}
         onClick={() => record(currentName, target)}
       >
-        <CheckIcon size={40} />
         <span className="t-h1">Записать подход {targetNumber}</span>
       </button>
     )
@@ -801,18 +785,22 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const sheetRow = sheet?.kind === 'row' ? sheetPlan?.rows.find(r => r.key === sheet.rowKey) : undefined
   const removing = sheet?.kind === 'remove' ? (sheetPlan?.rows.filter(r => r.setId !== null).length ?? 0) : 0
   const started = live.started_at
+  const previous = previousSet()
+  const marksPlan = currentKey ? plans[currentKey] : undefined
 
   return (
     <div className={`t-screen lw${many ? ' lw--two' : ''}`} style={{ '--pc': tone.color } as CSSProperties}>
       <header className="lw-head">
-        {!backButton && (
-          <button type="button" className="t-ib" aria-label="Свернуть" onClick={onClose}><BackIcon /></button>
-        )}
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="lw-head__side">
+          {!backButton && (
+            <button type="button" className="t-ib" aria-label="Свернуть" onClick={onClose}><BackIcon /></button>
+          )}
           <div className="t-h2 lw-title">{title}</div>
-          <div className="t-s t-tn">{elapsed(started, now)} в зале</div>
         </div>
-        <button type="button" className="lw-finish t-c4" onClick={() => setSheet({ kind: 'finish' })}>Завершить</button>
+        <Clock startedAt={started} />
+        <div className="lw-head__side lw-head__side--end">
+          <button type="button" className="lw-finish t-c4" onClick={() => setSheet({ kind: 'finish' })}>Завершить</button>
+        </div>
       </header>
 
       <nav className="lw-chips" aria-label="Упражнения">
@@ -896,7 +884,19 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
 
       <div className="lw-foot">
         {status}
-        {main}
+        <div className="lw-foot__row">
+          <button
+            type="button"
+            className="lw-back t-c6"
+            aria-label={previous ? `Прошлый подход: ${previous.exercise}, подход ${setNumber(plans[planKey(sid, previous.exercise)], previous.row)}` : 'Прошлый подход'}
+            disabled={!previous}
+            onClick={goBack}
+          >
+            <BackIcon size={28} />
+            <span className="t-s">назад</span>
+          </button>
+          {main}
+        </div>
       </div>
 
       {planOpen && (
@@ -965,12 +965,15 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
         />
       )}
 
-      {sheet?.kind === 'marks' && currentEx && (
+      {sheet?.kind === 'marks' && currentEx && marksPlan && marksPlan.rows.length > 0 && (
         <MarksSheet
           exercise={currentEx.exercise}
-          setLabel={target && targetKey === currentKey ? `подход ${targetNumber}` : null}
-          initial={{ warmup: target?.warmup ?? false, effort: currentEx.effort, note: currentEx.note }}
-          onSave={saveMarks}
+          sets={marksPlan.rows.map(r => ({
+            key: r.key, warmup: r.warmup, effort: r.effort, note: r.note,
+            label: `${setNumber(marksPlan, r)}${r.side === 'R' ? 'п' : r.side === 'L' ? 'л' : ''}`,
+          }))}
+          initialKey={(target && targetKey === currentKey ? target : marksPlan.rows[marksPlan.rows.length - 1]).key}
+          onSave={changed => saveMarks(currentEx.exercise, changed)}
           onClose={() => setSheet(null)}
         />
       )}
@@ -1005,7 +1008,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
           meId={meId}
           planOf={planOf}
           labelOf={s => (many ? labelOf(s) : null)}
-          subtitle={`${title} · ${dayMonth(mskDate(started))} · ${mskTime(started)} – ${mskTime(new Date(now).toISOString())}`}
+          subtitle={`${title} · ${dayMonth(mskDate(started))} · ${mskTime(started)} – ${mskTime(new Date().toISOString())}`}
           unsaved={unsaved}
           busy={busy}
           onFinish={finish}

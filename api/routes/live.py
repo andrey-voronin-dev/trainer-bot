@@ -242,7 +242,7 @@ async def edit_set(
     workout_set = await _set_for(db, set_id, current_user)
     for field in body.model_fields_set:
         value = getattr(body, field)
-        if value is None and field not in ("side", "rpe"):
+        if value is None and field not in ("side", "rpe", "effort", "note"):
             raise HTTPException(status_code=422, detail=f"{field} cannot be null")
         setattr(workout_set, field, value)
     await db.flush()

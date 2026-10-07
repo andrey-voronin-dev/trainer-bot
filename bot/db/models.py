@@ -77,6 +77,9 @@ class WorkoutSet(Base):
     side: Mapped[str | None] = mapped_column(String(1), nullable=True)  # "R" | "L" | None
     warmup: Mapped[bool] = mapped_column(Boolean, default=False)
     rpe: Mapped[float | None] = mapped_column(Float, nullable=True)  # only when stated explicitly
+    # «Пометки» of this set; before 07.10.2026 they were per exercise (SessionExercise)
+    effort: Mapped[str | None] = mapped_column(String(16), nullable=True)  # easy | fail_first | assisted
+    note: Mapped[str | None] = mapped_column(String(512), nullable=True)
     client_uid: Mapped[str] = mapped_column(String(36), unique=True)  # idempotency key from the client
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -85,7 +88,8 @@ class WorkoutSet(Base):
 
 
 class SessionExercise(Base):
-    """The exercise list of a session (planned and done) with per-exercise marks."""
+    """The exercise list of a session (planned and done). `effort` and `note` are the marks of
+    the whole exercise from before 07.10.2026; new marks go on the sets (WorkoutSet)."""
 
     __tablename__ = "session_exercises"
     __table_args__ = (UniqueConstraint("session_id", "exercise"),)

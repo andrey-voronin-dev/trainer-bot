@@ -1,5 +1,6 @@
-"""Spec 4, export contract (trena-export v2): the only link to the external base,
-whose importer checks keys and types. Values are raw. v2 = v1 + sessions[].kind."""
+"""Spec 4, export contract (trena-export v3): the only link to the external base,
+whose importer checks keys and types. Values are raw. v2 = v1 + sessions[].kind,
+v3 = v2 + sets[].effort and sets[].note (marks per set)."""
 import io
 import json
 import zipfile
@@ -18,7 +19,7 @@ TOP_KEYS = {"format", "version", "generated_at", "from", "to", "people", "sessio
             "exercise_notes", "bodyweight", "food", "food_days"}
 SESSION_KEYS = {"id", "tg_id", "date", "started_at", "finished_at", "joint_id", "created_by", "note", "kind"}
 SET_KEYS = {"id", "session_id", "exercise", "custom", "order", "set_no", "weight", "per_side", "reps",
-            "side", "warmup", "rpe", "created_at", "updated_at"}
+            "side", "warmup", "rpe", "effort", "note", "created_at", "updated_at"}
 
 
 async def _people(api):
@@ -44,9 +45,10 @@ async def test_export_follows_the_contract(api, session_factory):
     late = await add_session(session_factory, ANNA, [
         {"exercise": "Присед", "weight_kg": 20, "reps": 10, "warmup": True},
         {"exercise": "Присед", "weight_kg": 55, "reps": 6, "per_side": True},
-        {"exercise": "Тяга санок", "weight_kg": 40, "reps": 20, "side": "L", "rpe": 8},
+        {"exercise": "Тяга санок", "weight_kg": 40, "reps": 20, "side": "L", "rpe": 8,
+         "effort": "fail_first", "note": "хват сорвался"},
     ], started_at=datetime(2026, 10, 3, 21, 30), marks={"Присед": {"effort": "assisted"}},
-        joint_id="j-1", created_by=ADMIN_ID, notes="ноги", plan_id=5)  # plan_id is not exported: v2 as it was
+        joint_id="j-1", created_by=ADMIN_ID, notes="ноги", plan_id=5)  # plan_id is not exported
     running = await add_session(session_factory, ANNA, [{"exercise": "Жим лёжа", "weight_kg": 40, "reps": 8}],
                                 started_at=datetime(2026, 10, 4, 17, 0), finished=False)
     boxing = await add_session(session_factory, ANNA, [], started_at=datetime(2026, 10, 2, 15, 0),
@@ -57,7 +59,7 @@ async def test_export_follows_the_contract(api, session_factory):
         data = await build_export_data(s, 14, now=NOW)
 
     assert set(data) == TOP_KEYS
-    assert (data["format"], data["version"], data["generated_at"]) == ("trena-export", 2, "2026-10-04T18:00:00Z")
+    assert (data["format"], data["version"], data["generated_at"]) == ("trena-export", 3, "2026-10-04T18:00:00Z")
     assert (data["from"], data["to"]) == ("2026-09-20", "2026-10-04")
     assert (data["food"], data["food_days"]) == ([], [])
     assert data["people"] == [
@@ -85,6 +87,8 @@ async def test_export_follows_the_contract(api, session_factory):
     ]
     sled = next(s for s in data["sets"] if s["exercise"] == "Тяга санок")
     assert (sled["custom"], sled["side"], sled["rpe"], sled["order"]) == (True, "L", 8.0, 2)
+    assert (sled["effort"], sled["note"]) == ("fail_first", "хват сорвался")
+    assert (squat[0]["effort"], squat[0]["note"]) == (None, None)
     assert squat[0]["custom"] is False
     assert squat[0]["created_at"] == "2026-10-03T21:30:00Z"
 

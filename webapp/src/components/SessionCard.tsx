@@ -177,6 +177,13 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
                       {mark.note && <span>{mark.note}</span>}
                     </div>
                   )}
+                  {ex.sets.filter(st => st.effort || st.note).map(st => (
+                    <div key={st.id} className="session-ex__marks">
+                      <span>подход {st.set_no}{st.side === 'R' ? ' п' : st.side === 'L' ? ' л' : ''}</span>
+                      {st.effort && <span className="badge badge-orange">{EFFORT_LABELS[st.effort]}</span>}
+                      {st.note && <span>{st.note}</span>}
+                    </div>
+                  ))}
                 </div>
               )
             })}

@@ -22,6 +22,8 @@ export default function Home() {
   // Workout in progress: kept on the server, this is only what the screen shows
   const [live, setLive] = useState<Live | null>(null)
   const [liveView, setLiveView] = useState<null | 'start' | 'live'>(null)
+  // Bumped when the server's copy replaces the one the workout screen opened with
+  const [liveCopy, setLiveCopy] = useState(0)
   // Bumped when workouts change: the tabs reload what they show
   const [version, setVersion] = useState(0)
   // «Записать клиента» / «Записаться на этот день» from the calendar
@@ -40,12 +42,16 @@ export default function Home() {
     } catch { /* the start button still works; the server answers 409 if one is running */ }
   }
 
-  /** Opens what the server has right now: the screen never continues from a stale copy
-   *  (sets recorded a moment ago, or a workout started on another device). */
+  /** Opens at once with what the tab already has — waiting for the server made the tap feel
+   *  dead on a phone. What the server has right now comes after and replaces the screen only
+   *  when it differs (sets recorded or a workout started on another device). */
   async function openWorkout() {
     tg?.HapticFeedback?.impactOccurred('medium')
-    const current = await api.get<Live | null>('/api/live').catch(() => live)
+    setLiveView(live ? 'live' : 'start')
+    const current = await api.get<Live | null>('/api/live').catch(() => undefined)
+    if (current === undefined || JSON.stringify(current) === JSON.stringify(live)) return
     setLive(current)
+    setLiveCopy(n => n + 1)
     setLiveView(current ? 'live' : 'start')
   }
 
@@ -88,6 +94,7 @@ export default function Home() {
       )}
       {user && liveView === 'live' && live && (
         <LiveWorkout
+          key={liveCopy}
           initial={live}
           meId={user.id}
           onClose={closeWorkout}

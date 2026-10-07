@@ -188,7 +188,7 @@ async def add_session(
     **session_fields,
 ) -> int:
     """A session with exactly these sets. Each set: exercise, weight_kg, reps and optionally
-    per_side, side, warmup, rpe, set_no (default: next for the exercise). marks:
+    per_side, side, warmup, rpe, effort, note, set_no (default: next for the exercise). marks:
     {exercise: {"effort": ..., "note": ...}}. Returns the session id."""
     from datetime import timedelta
 
@@ -211,7 +211,8 @@ async def add_session(
         ws.sets.append(WorkoutSet(
             exercise=spec["exercise"], set_no=numbers[spec["exercise"]], weight_kg=spec["weight_kg"],
             reps=spec["reps"], per_side=spec.get("per_side", False), side=spec.get("side"),
-            warmup=spec.get("warmup", False), rpe=spec.get("rpe"), client_uid=str(uuid.uuid4()),
+            warmup=spec.get("warmup", False), rpe=spec.get("rpe"), effort=spec.get("effort"),
+            note=spec.get("note"), client_uid=str(uuid.uuid4()),
             created_at=started_at, updated_at=started_at,
         ))
     async with session_factory() as s:

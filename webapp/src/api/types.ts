@@ -66,12 +66,15 @@ export interface WorkoutSet {
   side: 'R' | 'L' | null
   warmup: boolean
   rpe: number | null
+  effort?: Effort | null  // «Пометки» of the set (since 07.10.2026)
+  note?: string | null
   client_uid: string
 }
 
 export type Effort = 'easy' | 'fail_first' | 'assisted'
 
-/** An exercise of a workout with its marks. */
+/** An exercise of a workout. effort and note: marks of the whole exercise, from before
+ *  07.10.2026; since then marks are per set (WorkoutSet). */
 export interface SessionExercise {
   exercise: string
   order: number
@@ -230,6 +233,8 @@ export interface NewSetRequest {
   reps: number
   side: 'R' | 'L' | null
   warmup: boolean
+  effort: Effort | null
+  note: string | null
 }
 
 // ── Exercise dictionary (/api/exercises) ────────────────────────────────
