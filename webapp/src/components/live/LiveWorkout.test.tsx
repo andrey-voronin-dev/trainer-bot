@@ -279,12 +279,83 @@ describe('Recording a set', () => {
     expect(recordButton().textContent).toBe('Записать подход 3')
   })
 
-  it('a network error: «Подход 1 не сохранён» with «Повторить», which repeats the same request', async () => {
+  it('no connection: the set is recorded on the phone and goes to the server once there is one', async () => {
+    let online = false
+    const { fetchMock } = setup(workout(me()), {
+      'POST /api/live/sessions/41/sets': (req: MockRequest) => {
+        if (!online) throw new TypeError('Failed to fetch')
+        return storeSet(req)
+      },
+    })
+
+    record()
+    expect(await screen.findByText('Нет связи · не отправлено: 1')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()  // not an error: it will go by itself
+    expect(recordButton().textContent).toBe('Записать подход 2')  // the workout goes on
+    record()
+    await waitFor(() => expect(screen.getByText('Нет связи · не отправлено: 2')).toBeTruthy())
+    openPlan()
+    expect(within(rows(CURL)[1]).getByLabelText('сохраняется')).toBeTruthy()
+    closeSheet()
+
+    online = true
+    window.dispatchEvent(new Event('online'))
+
+    await waitFor(() => expect(screen.queryByText(/Нет связи/)).toBeNull())
+    const sent = bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')
+    expect(sent.map(b => b.set_no)).toEqual([1, 1, 1, 2])  // the first tries, then both in order
+    expect(sent[2].client_uid).toBe(sent[0].client_uid)  // the same set, stored once
+    openPlan()
+    expect(within(rows(CURL)[1]).getByLabelText('записан')).toBeTruthy()
+  })
+
+  it('sets left unsent when the app was closed are on the screen again and go out', async () => {
+    const queued = {
+      client_uid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', exercise: CURL, set_no: 1, weight_kg: 14,
+      per_side: false, reps: 9, side: null, warmup: false, effort: null, note: null,
+    }
+    localStorage.setItem('trena-outbox-v1', JSON.stringify([
+      { id: queued.client_uid, method: 'POST', path: '/api/live/sessions/41/sets', body: queued, createdAt: 1 },
+    ]))
+    vi.resetModules()
+    const { outbox } = await import('../../lib/outbox')
+    const { default: Screen } = await import('./LiveWorkout')
+    const fetchMock = mockApi({ '/api/exercises': DICTIONARY, 'POST /api/live/sessions/41/sets': storeSet })
+    render(<Screen initial={workout(me())} meId={1} onClose={() => {}} onFinished={() => {}} onDeleted={() => {}} />)
+
+    expect(recordButton().textContent).toBe('Записать подход 2')
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toEqual([queued]))
+    outbox.reset()
+  })
+
+  it('an edit of a set still waiting goes in that set\'s own request, not in a PATCH', async () => {
+    let online = false
+    const { fetchMock } = setup(workout(me()), {
+      'POST /api/live/sessions/41/sets': (req: MockRequest) => {
+        if (!online) throw new TypeError('Failed to fetch')
+        return storeSet(req)
+      },
+    })
+    record()
+    await screen.findByText('Нет связи · не отправлено: 1')
+    fireEvent.click(screen.getByRole('button', { name: /^Прошлый подход/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Повторы +1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Сохранить подход 1' }))
+    expect(recordButton().textContent).toBe('Записать подход 2')  // no waiting
+
+    online = true
+    window.dispatchEvent(new Event('online'))
+    await waitFor(() => expect(screen.queryByText(/Нет связи/)).toBeNull())
+    expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets').slice(-1)[0]).toMatchObject({ reps: 11 })
+    expect(requests(fetchMock).some(r => r.startsWith('PATCH'))).toBe(false)
+  })
+
+  it('the server refuses a set: «Подход 1 не сохранён» with «Повторить», which repeats the same request', async () => {
     let attempts = 0
     const { fetchMock } = setup(workout(me()), {
       'POST /api/live/sessions/41/sets': (req: MockRequest) => {
         attempts += 1
-        if (attempts === 1) throw new TypeError('Failed to fetch')
+        if (attempts === 1) return new Response('{"detail": "conflict"}', { status: 409 })
         return storeSet(req)
       },
     })

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { api } from '../../api/client'
 import type {
   ExerciseDictionary, LiveExercise, LiveSession, LiveSet, LiveWorkout as Live, NewSetRequest,
@@ -8,6 +8,8 @@ import {
   removeRow, setMarks, setNumber, setReps, setSides, setWeight, toggleWarmup,
   type ExercisePlan, type Row, type SetMarks,
 } from '../../lib/liveRows'
+import { newUid, type QueuedSet } from '../../lib/liveRows'
+import { outbox, type OutboxResult } from '../../lib/outbox'
 import { toneOf, type PersonTone } from '../../lib/people'
 import { formatNumber, parseNumber } from '../../lib/sets'
 import { confirmAction, tg } from '../../lib/telegram'
@@ -35,13 +37,22 @@ type Plans = Record<string, ExercisePlan>
 
 const planKey = (sessionId: number, exercise: string) => `${sessionId}\u0000${exercise}`
 
+const setsPath = (sessionId: number) => `/api/live/sessions/${sessionId}/sets`
+
+/** Sets of this exercise recorded on the phone and still in the outbox. */
+function queuedFor(sessionId: number, exercise: string): QueuedSet[] {
+  return outbox.items()
+    .filter(i => i.method === 'POST' && i.path === setsPath(sessionId) && i.body.exercise === exercise)
+    .map(i => ({ body: i.body as unknown as NewSetRequest, createdAt: i.createdAt }))
+}
+
 /** Plans for exercises that do not have one yet; existing plans (with unsent edits) stay. */
 function withPlans(live: Live, existing: Plans = {}): Plans {
   const plans = { ...existing }
   for (const s of live.sessions) {
     for (const ex of s.exercises) {
       const key = planKey(s.session_id, ex.exercise)
-      if (!plans[key]) plans[key] = initialPlan(ex)
+      if (!plans[key]) plans[key] = initialPlan(ex, queuedFor(s.session_id, ex.exercise))
     }
   }
   return plans
@@ -254,7 +265,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const [alternate, setAlternate] = useState(initial.sessions.length > 1)
   const [selected, setSelected] = useState<Selection | null>(null)
   const [draft, setDraft] = useState<{ weight: number | null; reps: number } | null>(null)
-  const pending = useRef(new Map<string, Promise<LiveSet | null>>())
+  const queue = useSyncExternalStore(outbox.subscribe, outbox.state)
   const [sheet, setSheet] = useState<SheetState>(null)
   const [planOpen, setPlanOpen] = useState(false)
   const [weightText, setWeightText] = useState('')
@@ -266,6 +277,10 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   useEffect(() => {
     api.get<ExerciseDictionary>('/api/exercises').then(setDictionary).catch(() => {})
   }, [])
+
+  // What the outbox got through (or the server refused) lands on the rows here.
+  useEffect(() => outbox.onResult(onSent), [])
+  useEffect(() => { void outbox.flush() }, [])
 
   // «Свернуть» is Telegram's back button; outside Telegram a ‹ in the header does it.
   const backButton = tg?.BackButton
@@ -411,21 +426,37 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
 
   // ── Recording ───────────────────────────────────────────────────────
 
-  function send(sessionId: number, exerciseName: string, pk: string, row: Row): Promise<LiveSet | null> {
+  /** The set goes to the outbox: on the screen it is recorded at once, the server gets it
+   *  when there is a connection. */
+  function send(sessionId: number, exerciseName: string, row: Row) {
     const body: NewSetRequest = {
       client_uid: row.uid, exercise: exerciseName, set_no: row.setNo!, weight_kg: row.weight!,
       per_side: false, reps: row.reps, side: row.side, warmup: row.warmup, effort: row.effort, note: row.note,
     }
-    const request = api.post<LiveSet>(`/api/live/sessions/${sessionId}/sets`, body).then(
-      saved => { mutate(pk, p => markSaved(p, row.key, saved)); return saved },
-      () => {
-        mutate(pk, p => markFailed(p, row.key))
+    outbox.add({ id: row.uid, method: 'POST', path: setsPath(sessionId), body: { ...body } })
+  }
+
+  /** The row whose set is `uid`, wherever it is. */
+  function rowByUid(uid: string): { pk: string; row: Row } | null {
+    for (const [pk, plan] of Object.entries(plansRef.current)) {
+      const row = plan.rows.find(r => r.uid === uid)
+      if (row) return { pk, row }
+    }
+    return null
+  }
+
+  function onSent(result: OutboxResult) {
+    const found = rowByUid(result.id)
+    if (found) {
+      if (result.ok) mutate(found.pk, p => markSaved(p, found.row.key, result.answer as LiveSet))
+      else {
+        // the server refused the set itself (not the connection): it says so, «Повторить» is there
+        mutate(found.pk, p => markFailed(p, found.row.key))
         tg?.HapticFeedback?.notificationOccurred('error')
-        return null
-      },
-    )
-    pending.current.set(row.key, request)
-    return request
+      }
+    } else if (!result.ok) {
+      setError(`Правка не сохранилась: ${result.error}`)
+    }
   }
 
   function record(exercise: string, row: Row) {
@@ -446,7 +477,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       setView(sid, v => ({ ...v, current: exercise }))
     }
     if (alternate && many) setPersonIdx((personIdx + 1) % live.sessions.length)
-    void send(sid, exercise, pk, sending)
+    send(sid, exercise, sending)
   }
 
   function retry(sessionId: number, exercise: string, row: Row) {
@@ -454,7 +485,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     const again = mutate(pk, p => ({
       ...p, rows: p.rows.map(r => (r.key === row.key ? { ...r, status: 'saving' as const } : r)),
     })).rows.find(r => r.key === row.key)!
-    void send(sessionId, exercise, pk, again)
+    send(sessionId, exercise, again)
   }
 
   // ── Editing ─────────────────────────────────────────────────────────
@@ -500,11 +531,22 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     selectRow(prev.exercise, prev.row)
   }
 
-  /** The server id of a recorded set; one still being sent is waited for. */
+  /** The server id of a recorded set; one still in the outbox is waited for. */
   async function setIdOf(row: Row): Promise<number | null> {
     if (row.setId !== null) return row.setId
-    const saved = await (pending.current.get(row.key) ?? Promise.resolve(null))
-    return saved?.id ?? null
+    if (!outbox.has(row.uid)) return rowByUid(row.uid)?.row.setId ?? null
+    const result = await outbox.whenDone(row.uid)
+    return result.ok ? (result.answer as LiveSet).id : null
+  }
+
+  /** A change of a recorded set, without waiting for the connection: a set still in the
+   *  outbox gets it in its own request, one already stored gets a PATCH after it. */
+  async function changeRecorded(row: Row, change: Record<string, unknown>) {
+    if (row.status === 'failed') return  // «Повторить» sends the row as it is on the screen
+    if (row.setId === null && outbox.update(row.uid, change)) return
+    const setId = await setIdOf(row)
+    if (setId === null) return  // refused by the server: the row says so
+    outbox.add({ id: newUid(), method: 'PATCH', path: `/api/live/sets/${setId}`, body: change })
   }
 
   function changeWeight(value: number) {
@@ -521,43 +563,39 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     else mutate(targetKey, p => setReps(p, target.key, reps))
   }
 
-  async function saveRecordedEdit() {
+  function saveRecordedEdit() {
     if (!target || !targetKey || !draft || draft.weight === null) return
-    try {
-      const setId = await setIdOf(target)
-      if (setId === null) throw new Error('подход не дошёл до сервера')
-      // the weight on the screen is the full weight: an older per-side set becomes a plain one
-      await api.patch<LiveSet>(`/api/live/sets/${setId}`, { weight_kg: draft.weight, reps: draft.reps, per_side: false })
-      mutate(targetKey, p => setReps(setWeight(p, target.key, draft.weight), target.key, draft.reps))
-      resetEditor()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-    }
+    mutate(targetKey, p => setReps(setWeight(p, target.key, draft.weight), target.key, draft.reps))
+    resetEditor()
+    // the weight on the screen is the full weight: an older per-side set becomes a plain one
+    void changeRecorded(target, { weight_kg: draft.weight, reps: draft.reps, per_side: false })
   }
 
-  async function toggleRowWarmup(exercise: string, row: Row) {
+  function toggleRowWarmup(exercise: string, row: Row) {
     setSheet(null)
-    if (row.status === 'saved' && row.setId !== null) {
-      try {
-        await api.patch<LiveSet>(`/api/live/sets/${row.setId}`, { warmup: !row.warmup })
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Ошибка')
-        return
-      }
-    }
     mutate(planKey(sid, exercise), p => toggleWarmup(p, row.key))
+    if (isRecorded(row)) void changeRecorded(row, { warmup: !row.warmup })
   }
 
+  /** A recorded set is asked about first. One still in the outbox just leaves it; a stored one
+   *  is deleted on the server, which needs the connection. */
   async function deleteRow(exercise: string, row: Row, number: number) {
     setSheet(null)
-    if (row.status === 'saved' && row.setId !== null) {
+    if (row.status === 'saved' || row.status === 'saving') {
       const text = `${dsegNumber(row.weight ?? 0)} × ${row.reps}`
       if (!(await confirmAction(`Удалить подход ${number} (${text})? Это нельзя отменить.`))) return
-      try {
-        await api.delete(`/api/live/sets/${row.setId}`)
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Ошибка')
-        return
+      const unsent = row.setId === null && outbox.has(row.uid) && outbox.remove(i => i.id === row.uid)
+      if (!unsent) {
+        try {
+          const setId = await setIdOf(row)
+          if (setId !== null) {
+            outbox.remove(i => i.path === `/api/live/sets/${setId}`)  // its edits are moot
+            await api.delete(`/api/live/sets/${setId}`)
+          }
+        } catch (e) {
+          setError(`Не удалось удалить: ${e instanceof Error ? e.message : 'нет связи'}`)
+          return
+        }
       }
     }
     if (selected?.rowKey === row.key) resetEditor()
@@ -568,23 +606,14 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
 
   /** «Пометки» → «Сохранить»: the sets whose marks changed. A set not recorded yet keeps them
    *  until «Записать»; a recorded one gets them on the server. */
-  async function saveMarks(exercise: string, changed: (SetMarks & { key: string })[]) {
+  function saveMarks(exercise: string, changed: (SetMarks & { key: string })[]) {
     setSheet(null)
     const pk = planKey(sid, exercise)
     for (const { key, ...marks } of changed) {
       const row = plansRef.current[pk]?.rows.find(r => r.key === key)
       if (!row) continue
-      if (row.status === 'saved' || row.status === 'saving') {
-        try {
-          const setId = await setIdOf(row)
-          if (setId === null) throw new Error('подход не дошёл до сервера')
-          await api.patch<LiveSet>(`/api/live/sets/${setId}`, marks)
-        } catch (e) {
-          setError(`Пометки не сохранились: ${e instanceof Error ? e.message : 'ошибка сети'}`)
-          return
-        }
-      }
       mutate(pk, p => setMarks(p, key, marks))
+      if (row.status === 'saved' || row.status === 'saving') void changeRecorded(row, { ...marks })
     }
     if (changed.length > 0) tg?.HapticFeedback?.selectionChanged()
   }
@@ -649,6 +678,11 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     setSheet(null)
     const pk = planKey(sid, exercise)
     try {
+      // its sets and their edits waiting in the outbox go with it; one on its way is let land first
+      const ids = new Set((plansRef.current[pk]?.rows ?? []).map(r => r.setId).filter(id => id !== null))
+      const mine = (i: { path: string; body: Record<string, unknown> }) => (i.path === setsPath(sid) && i.body.exercise === exercise)
+        || [...ids].some(id => i.path === `/api/live/sets/${id}`)
+      if (!outbox.remove(mine)) { await outbox.flush(); outbox.remove(mine) }
       const updated = await api.deleteJson<LiveSession>(`/api/live/sessions/${sid}/exercises/${encodeURIComponent(exercise)}`)
       const { [pk]: _gone, ...rest } = plansRef.current
       plansRef.current = rest  // a re-added exercise starts from its last time again
@@ -665,7 +699,11 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     setBusy(true)
     setError('')
     try {
-      await Promise.all(pending.current.values())
+      await outbox.flush()
+      const left = outbox.items().length
+      if (left > 0) {
+        throw new Error(`нет связи, не отправлено: ${left}. Записанное на телефоне не пропадёт — завершишь, когда появится интернет`)
+      }
       await api.post('/api/live/finish', {})
       tg?.HapticFeedback?.notificationOccurred('success')
       onFinished()
@@ -680,7 +718,8 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     setBusy(true)
     setError('')
     try {
-      await Promise.all(pending.current.values())
+      // what waits in the outbox is for this workout: it goes away with it
+      if (!outbox.remove(() => true)) { await outbox.flush(); outbox.remove(() => true) }
       await api.delete('/api/live')
       tg?.HapticFeedback?.notificationOccurred('warning')
       onDeleted()
@@ -728,7 +767,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     )
   }
 
-  // the line above the big button: a set that did not reach the server, an edit, or «Отменить»
+  // the line above the big button: a set the server refused, no connection, or an edit
   let status: ReactNode = null
   if (failed?.row) {
     const n = setNumber(plans[planKey(sid, failed.ex.exercise)], failed.row)
@@ -736,6 +775,13 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       <div className="lw-status t-c6" role="alert">
         <span className="t-bs" style={{ flex: 1, color: 'var(--danger)' }}>Подход {n} не сохранён</span>
         <button type="button" className="lw-status__btn t-c4" onClick={() => retry(sid, failed.ex.exercise, failed.row!)}>Повторить</button>
+      </div>
+    )
+  } else if (queue.offline && queue.size > 0) {
+    status = (
+      <div className="lw-status t-c6" role="status">
+        <span className="t-bs" style={{ flex: 1 }}>Нет связи · не отправлено: {queue.size}</span>
+        <span className="t-s" style={{ paddingRight: 8 }}>отправлю сам</span>
       </div>
     )
   } else if (editingRecorded) {

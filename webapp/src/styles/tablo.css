@@ -41,10 +41,14 @@
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 16px 16px 104px;
+  padding: 16px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
+/* Room under the last block for the button that floats over it. A block, not padding-bottom:
+   Safari (iPhone) leaves the bottom padding of a flex scroller out of what scrolls, so the
+   cards that grow to fill the screen covered «показать все» and nothing scrolled. 18 + 70 + 16 = 104. */
+.t-scroll::after { content: ''; flex: 0 0 70px; }
 .t-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .t-sec { display: flex; flex-direction: column; gap: 10px; }
 
