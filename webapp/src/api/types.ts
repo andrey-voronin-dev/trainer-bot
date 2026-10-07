@@ -233,8 +233,8 @@ export interface NewSetRequest {
   reps: number
   side: 'R' | 'L' | null
   warmup: boolean
-  effort: Effort | null
-  note: string | null
+  effort?: Effort | null
+  note?: string | null
 }
 
 // ── Exercise dictionary (/api/exercises) ────────────────────────────────

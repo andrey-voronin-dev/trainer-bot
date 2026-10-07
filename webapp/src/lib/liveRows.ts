@@ -4,7 +4,7 @@
  *
  *  The app has no «вес на сторону»: a weight is always the full weight. Sets stored per side
  *  (older ones) come in doubled; new sets go with per_side: false. */
-import type { Effort, LastSet, LiveExercise, LiveSet } from '../api/types'
+import type { Effort, LastSet, LiveExercise, LiveSet, NewSetRequest } from '../api/types'
 
 export type RowStatus = 'planned' | 'saving' | 'saved' | 'failed'
 
@@ -85,10 +85,26 @@ function fromLast(s: LastSet): Pick<Row, 'weight' | 'reps' | 'side' | 'warmup'> 
   return { weight: fullWeight(s), reps: s.reps, side: s.side, warmup: s.warmup }
 }
 
-/** Rows when the exercise is opened: the recorded sets, then as many planned rows as the
- *  last time had sets (same weight, reps, side, warm-up) beyond those. */
-export function initialPlan(ex: LiveExercise): ExercisePlan {
-  const recorded = [...ex.sets].sort((a, b) => a.set_no - b.set_no || a.id - b.id).map(savedRow)
+/** A set recorded on the phone that has not reached the server yet (the outbox). */
+export interface QueuedSet {
+  body: NewSetRequest
+  createdAt: number
+}
+
+/** Rows when the exercise is opened: the recorded sets (with those still waiting to be sent),
+ *  then as many planned rows as the last time had sets (same weight, reps, side, warm-up)
+ *  beyond those. */
+export function initialPlan(ex: LiveExercise, queued: QueuedSet[] = []): ExercisePlan {
+  const stored = [...ex.sets].sort((a, b) => a.set_no - b.set_no || a.id - b.id).map(savedRow)
+  const waiting: Row[] = queued
+    .filter(q => !ex.sets.some(s => s.client_uid === q.body.client_uid))
+    .sort((a, b) => a.body.set_no - b.body.set_no)
+    .map(({ body, createdAt }) => ({
+      key: nextKey(), uid: body.client_uid, status: 'saving', setId: null, setNo: body.set_no,
+      weight: body.weight_kg, reps: body.reps, side: body.side, warmup: body.warmup,
+      effort: body.effort ?? null, note: body.note ?? null, recordedAt: createdAt,
+    }))
+  const recorded = [...stored, ...waiting]
   const last = ex.last?.sets ?? []
   const sides = last.length > 0 ? last.some(s => s.side !== null) : recorded.some(r => r.side !== null)
   let template = last.map(fromLast)

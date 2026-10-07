@@ -10,6 +10,7 @@ import StatsView from '../components/stats/StatsView'
 import TrainerTab from '../components/trainer/TrainerTab'
 import WeightView from '../components/weight/WeightView'
 import { tg } from '../lib/telegram'
+import { outbox } from '../lib/outbox'
 
 type Section = 'train' | 'stats' | 'body' | 'admin' | 'schedule'
 
@@ -34,6 +35,8 @@ export default function Home() {
       .then(setUser)
       .catch(e => setError(e instanceof Error ? e.message : 'API недоступен'))
     loadLive()
+    // sets recorded with no connection last time, if the app was closed before they went out
+    void outbox.flush()
   }, [])
 
   async function loadLive() {

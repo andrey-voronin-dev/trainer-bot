@@ -12,20 +12,37 @@ function authHeaders(): Record<string, string> {
   return {}
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...authHeaders(),
-    },
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  })
-  if (!res.ok) {
-    const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status}: ${text}`)
+/** The server answered with an error (4xx, 5xx). Anything else thrown by a request — a
+ *  TypeError of fetch, an abort on timeout — means it did not get through. */
+export class ApiError extends Error {
+  constructor(readonly status: number, text: string) {
+    super(`${status}: ${text}`)
   }
-  return res.json() as Promise<T>
+}
+
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+  // A poor connection in the gym can keep a request hanging for minutes; with a timeout it
+  // fails and is tried again later.
+  const abort = timeoutMs && typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null
+  try {
+    const res = await fetch(path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: abort?.signal,
+    })
+    if (!res.ok) {
+      const text = await res.text().catch(() => res.statusText)
+      throw new ApiError(res.status, text)
+    }
+    return await (res.json() as Promise<T>)
+  } finally {
+    if (timer !== null) clearTimeout(timer)
+  }
 }
 
 async function requestNoBody(method: string, path: string): Promise<void> {
@@ -35,7 +52,7 @@ async function requestNoBody(method: string, path: string): Promise<void> {
   })
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText)
-    throw new Error(`${res.status}: ${text}`)
+    throw new ApiError(res.status, text)
   }
 }
 
@@ -59,6 +76,8 @@ export const api = {
   put: <T>(path: string, body: unknown) => request<T>('PUT', path, body),
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   delete: (path: string) => requestNoBody('DELETE', path),
+  /** A request that gives up after `timeoutMs` (the outbox of the workout screen). */
+  send: <T>(method: string, path: string, body: unknown, timeoutMs: number) => request<T>(method, path, body, timeoutMs),
   /** DELETE whose answer has a body, e.g. the session without the removed exercise. */
   deleteJson: <T>(path: string) => request<T>('DELETE', path),
 }
