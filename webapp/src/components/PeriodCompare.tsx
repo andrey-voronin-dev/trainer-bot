@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api } from '../api/client'
+import { api, errorText } from '../api/client'
 import type { PeriodCompareResponse } from '../api/types'
 
 interface Props {
@@ -73,7 +73,7 @@ export default function PeriodCompare({ apiPrefix }: Props) {
       )
       setResult(data)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     } finally {
       setLoading(false)
     }

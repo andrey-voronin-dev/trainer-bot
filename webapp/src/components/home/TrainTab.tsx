@@ -104,10 +104,18 @@ export default function TrainTab({ user, live, version, onStart, onBook }: Props
   async function changeGoal(next: number) {
     if (!goal) return
     tg?.HapticFeedback?.selectionChanged()
+    const before = goal
     setGoal({ ...goal, goal: next })
     const request = ++goalRequest.current
     const saved = await api.put<Goal>('/api/goal', { goal: next }).catch(() => null)
-    if (saved && request === goalRequest.current) setGoal(saved)
+    if (request !== goalRequest.current) return
+    if (saved) setGoal(saved)
+    else {
+      // not saved: what the server has comes back, so the screen does not pretend
+      tg?.HapticFeedback?.notificationOccurred('error')
+      const current = await api.get<Goal>('/api/goal').catch(() => before)
+      if (request === goalRequest.current) setGoal(current)
+    }
   }
 
   // ── Moving through weeks and months ─────────────────────────────────

@@ -151,6 +151,8 @@ async def admin_cancel_booking(
         booking = await cancel_booking_admin(db, booking_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Booking not found")
+    if booking.slot_time < datetime.utcnow():
+        return  # a session that has been: nothing to warn the client about
     try:
         await bot.send_message(booking.user_id, f"Тренер отменил вашу запись на {format_slot_msk(booking.slot_time)}")
     except Exception:

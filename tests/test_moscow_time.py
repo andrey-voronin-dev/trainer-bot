@@ -73,3 +73,19 @@ async def test_client_is_notified_in_moscow_time_when_trainer_books_and_cancels(
         (12, f"Тренер записал вас на {format_slot_msk(slot)}"),
         (12, f"Тренер отменил вашу запись на {format_slot_msk(slot)}"),
     ]
+
+
+async def test_cancelling_a_past_booking_does_not_message_the_client(api, session_factory):
+    """The session has been: «Тренер отменил вашу запись» about it would only confuse."""
+    async with session_factory() as s:
+        s.add(User(id=13, first_name="Клиент"))
+        past = Booking(user_id=13, slot_time=datetime.utcnow() - timedelta(hours=3))
+        s.add(past)
+        await s.commit()
+        booking_id = past.id
+    admin_headers = tma_auth(user_id=ADMIN_ID, first_name="Тренер")
+
+    cancelled = await api.delete(f"/api/admin/bookings/{booking_id}", headers=admin_headers)
+
+    assert cancelled.status_code == 204
+    assert api.fake_bot.sent == []

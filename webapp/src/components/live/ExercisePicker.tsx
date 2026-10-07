@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react'
-import { api } from '../../api/client'
+import { api, errorText } from '../../api/client'
 import type { DictionaryExercise, ExerciseDictionary, LastTop } from '../../api/types'
 import { findExact, searchExercises } from '../../lib/dictionary'
 import { CheckboxIcon, PlusIcon, SearchIcon } from '../Icons'
@@ -84,7 +84,7 @@ export default function ExercisePicker({
       // What went in is no longer marked; the failed one and the rest stay for another try.
       const added = e instanceof AddExercisesError ? e.added : []
       setMarked(prev => prev.filter(n => !added.includes(n)))
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
     }
   }
@@ -111,7 +111,7 @@ export default function ExercisePicker({
         mark(existing.name)
         backToSearch()
       } else {
-        setError(message.startsWith('409') ? 'Такое упражнение уже есть — найди его в поиске' : message)
+        setError(message.startsWith('409') ? 'Такое упражнение уже есть — найди его в поиске' : errorText(e))
       }
     } finally {
       setBusy(false)

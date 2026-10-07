@@ -48,8 +48,8 @@ const USERS = [
 const booking = (booking_id: number, user_id: number, first_name: string, slot_time: string): AdminBookingSlot => ({
   booking_id, slot_time, user_id, first_name, username: null,
 })
-// Petr's hour is over, Ivan's is ahead: Ivan is the client of the trainer by default
-const TODAY = [booking(1, PETR, 'Пётр', '2026-10-04T08:00:00'), booking(2, IVAN, 'Иван', '2026-10-04T15:00:00')]
+// Petr's hour is over, Ivan's starts within the hour: Ivan is the client of the trainer by default
+const TODAY = [booking(1, PETR, 'Пётр', '2026-10-04T08:00:00'), booking(2, IVAN, 'Иван', '2026-10-04T13:00:00')]
 
 const STARTED: LiveWorkout = { joint_id: null, started_at: '2026-10-04T12:32:00Z', sessions: [] }
 
@@ -165,7 +165,7 @@ describe('«Кто тренируется»: the trainer and the client booked n
     await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Иван — выбрать другого'))
     fireEvent.click(clientSlot())
 
-    expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван18:00'])
+    expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван16:00'])
     expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
     expect(within(sheet()).getByRole('button', { name: /^Иван/ }).getAttribute('aria-pressed')).toBe('true')
 
@@ -177,6 +177,13 @@ describe('«Кто тренируется»: the trainer and the client booked n
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Ольга — выбрать другого')
     expect(await block('Ольга')).toBeTruthy()
+  })
+
+  it('a client booked for the evening is not chosen in the morning: still in «Сегодня записаны»', async () => {
+    setup(true, {}, [booking(2, IVAN, 'Иван', '2026-10-04T16:00:00')])
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Добавить клиента'))
+    fireEvent.click(clientSlot())
+    expect(sheetRows('Сегодня записаны')).toEqual(['Иван19:00'])
   })
 
   it('everyone not booked, the ones who trained lately first', async () => {

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { dayNumber, dayTitle, WEEKDAYS, weekdayOf } from '../lib/calendar'
 
 interface Props {
@@ -9,10 +10,20 @@ interface Props {
   letters?: Map<string, string[]>
 }
 
-/** Days in a row, six in view, the rest further to the right (TR17, CL12). */
+/** Days in a row, six in view, the rest further to the right (TR17, CL12). The chosen day is
+ *  scrolled into view on opening: a day picked in the calendar may be far to the right. */
 export default function DayStrip({ days, today, selected, onPick, letters }: Props) {
+  const strip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = strip.current
+    const chosen = box?.querySelector<HTMLElement>('.is-selected')
+    if (!box || !chosen) return
+    const b = box.getBoundingClientRect()
+    const c = chosen.getBoundingClientRect()
+    box.scrollLeft += c.left - b.left - (b.width - c.width) / 2
+  }, [])
   return (
-    <div className="ds" role="group" aria-label="Дни">
+    <div className="ds" role="group" aria-label="Дни" ref={strip}>
       {days.map(day => (
         <button
           key={day}

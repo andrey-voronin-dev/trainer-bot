@@ -297,6 +297,13 @@ describe('Recording a set', () => {
     openPlan()
     expect(within(rows(CURL)[1]).getByLabelText('сохраняется')).toBeTruthy()
     closeSheet()
+    // «Завершить» counts what is recorded on the phone, not only what reached the server
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    const summary = screen.getByRole('dialog', { name: 'Завершить тренировку?' })
+    expect(within(summary).queryByText(/эта тренировка не сохранится/)).toBeNull()
+    expect(within(summary).getByText(/2 подхода ещё отправляются/)).toBeTruthy()
+    expect(within(summary).queryByText('не начато')).toBeNull()
+    fireEvent.click(within(summary).getByRole('button', { name: 'Вернуться к тренировке' }))
 
     online = true
     window.dispatchEvent(new Event('online'))
@@ -767,7 +774,7 @@ describe('Adding exercises: «Добавить упражнения»', () => {
     pick(SQUAT)
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 3' }))
 
-    expect((await within(picker()).findByRole('alert')).textContent).toContain('503')
+    expect((await within(picker()).findByRole('alert')).textContent).toBe('Сервер не ответил — попробуй ещё раз')
     expect([BENCH, ROW, SQUAT].map(markOf)).toEqual([null, '1', '2'])
     expect(within(pickRow(BENCH)).getByText('уже в тренировке')).toBeTruthy()  // the first went in
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))  // another try

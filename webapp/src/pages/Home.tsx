@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api/client'
+import { api, errorText } from '../api/client'
 import type { LiveWorkout as Live, User } from '../api/types'
 import BookingTab from '../components/booking/BookingTab'
 import TrainTab from '../components/home/TrainTab'
@@ -30,14 +30,26 @@ export default function Home() {
   // «Записать клиента» / «Записаться на этот день» from the calendar
   const [bookDay, setBookDay] = useState<string | null>(null)
 
-  useEffect(() => {
+  /** Who opens the app; nothing works before it. Without a connection it says so, offers
+   *  «Повторить» and tries again by itself when the phone is back online. */
+  function loadMe() {
+    setError('')
     api.get<User>('/api/auth/me')
-      .then(setUser)
-      .catch(e => setError(e instanceof Error ? e.message : 'API недоступен'))
-    loadLive()
+      .then(me => { setUser(me); loadLive() })
+      .catch(e => setError(errorText(e)))
+  }
+
+  useEffect(() => {
+    loadMe()
     // sets recorded with no connection last time, if the app was closed before they went out
     void outbox.flush()
   }, [])
+
+  useEffect(() => {
+    if (user || !error) return
+    window.addEventListener('online', loadMe)
+    return () => window.removeEventListener('online', loadMe)
+  }, [user, error])
 
   async function loadLive() {
     try {
@@ -84,7 +96,15 @@ export default function Home() {
 
   return (
     <div className="page command-page">
-      {!user && (error ? <p className="t-err" role="alert">API недоступен: {error}</p> : <p className="t-s">Загрузка…</p>)}
+      {!user && (error ? (
+        <div className="home-off">
+          <p className="t-err" role="alert">{error}</p>
+          {outbox.state().size > 0 && (
+            <p className="t-s">Подходы, записанные без связи, не пропали — уйдут, когда она появится.</p>
+          )}
+          <button type="button" className="t-main" onClick={loadMe}>Повторить</button>
+        </div>
+      ) : <p className="t-s">Загрузка…</p>)}
 
       {user && liveView === 'start' && (
         <LiveStart

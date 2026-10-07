@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { api } from '../../api/client'
+import { api, errorText } from '../../api/client'
 import type {
   AdminBookingSlot, ExerciseDictionary, LiveWorkout, Plan, SessionsListResponse, WorkoutKind, WorkoutSession,
 } from '../../api/types'
@@ -56,9 +56,15 @@ const daysAgoCaption = (days: number) => (days === 0 ? 'сегодня' : plural
 const sessionName = (s: WorkoutSession) =>
   s.notes || s.exercises.map(e => e.exercise).slice(0, 3).join(', ') || 'Тренировка'
 
-/** Today's booking closest ahead (or the one going on now): the default client of the trainer. */
+const HOUR = 60 * 60_000
+
+/** The booking going on now or starting within the hour: the default client of the trainer.
+ *  One booked for the evening is not chosen in the morning — the trainer may train alone. */
 function nearestBooked(booked: AdminBookingSlot[], now = Date.now()): AdminBookingSlot | undefined {
-  return booked.find(b => utc(b.slot_time).getTime() + 60 * 60_000 > now)
+  return booked.find(b => {
+    const start = utc(b.slot_time).getTime()
+    return start - HOUR <= now && now < start + HOUR
+  })
 }
 
 /** The number of a source on its card: days since it was done, or an unlit «88» (never done,
@@ -198,7 +204,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
         if (running) { onStarted(running); return }
         setError('У кого-то из участников уже идёт незавершённая тренировка')
       } else {
-        setError(message)
+        setError(errorText(e))
       }
       setBusy(false)
     }
@@ -212,7 +218,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
       tg?.HapticFeedback?.notificationOccurred('success')
       onNoteSaved(saved)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
     }
   }

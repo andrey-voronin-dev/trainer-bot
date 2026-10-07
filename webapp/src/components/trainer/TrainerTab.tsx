@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { AdminUser, ClientOverview, ExerciseDictionary, Goal } from '../../api/types'
 import { shortDate } from '../../lib/calendar'
@@ -27,6 +27,7 @@ export default function TrainerTab({ meId, bookDay }: Props) {
   const [people, setPeople] = useState<AdminUser[]>([])
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
+  const goalRequests = useRef<Record<number, number>>({})
 
   function load() {
     api.get<ClientOverview[]>('/api/admin/clients').then(setClients).catch(() => setClients([]))
@@ -40,9 +41,17 @@ export default function TrainerTab({ meId, bookDay }: Props) {
 
   async function changeGoal(client: ClientOverview, goal: number) {
     tg?.HapticFeedback?.selectionChanged()
+    const request = (goalRequests.current[client.id] ?? 0) + 1
+    goalRequests.current[client.id] = request
     setClients(prev => prev?.map(c => (c.id === client.id ? { ...c, goal: { ...c.goal, goal } } : c)) ?? null)
     const saved = await api.put<Goal>(`/api/admin/clients/${client.id}/goal`, { goal }).catch(() => null)
+    if (request !== goalRequests.current[client.id]) return
     if (saved) setClients(prev => prev?.map(c => (c.id === client.id ? { ...c, goal: saved } : c)) ?? null)
+    else {
+      // not saved: what the server has comes back, so the screen does not pretend
+      tg?.HapticFeedback?.notificationOccurred('error')
+      load()
+    }
   }
 
   const open = clients?.find(c => c.id === openId)

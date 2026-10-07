@@ -199,6 +199,7 @@
   cursor: pointer;
 }
 .sc-slot.is-booked { background: var(--view); }
+.sc-slot.is-booked:disabled { color: var(--hint); }
 .sc-slot:disabled { cursor: default; }
 .sc-slot.is-busy, .sc .sc-slot:disabled:not(.is-booked) { color: var(--dim); text-decoration: line-through; }
 .sc-slot.is-mine { background: var(--done); color: var(--green); }

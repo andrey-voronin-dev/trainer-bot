@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api } from '../api/client'
+import { api, errorText } from '../api/client'
 import type { WorkoutSession, WorkoutSet } from '../api/types'
 import {
   EFFORT_LABELS, exercisesWithSets, formatNumber, formatSets, isNoteWorkout, noteWorkoutText, parseNumber, setsVolume,
@@ -106,7 +106,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
       setEditing(false)
       onDone?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     } finally {
       setSaving(false)
     }
@@ -121,7 +121,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
       setSets(nextSets)
       onUpdated({ ...session, sets: nextSets })
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     }
   }
 
@@ -131,7 +131,7 @@ export default function SessionCard({ session, onDeleted, onUpdated, apiPrefix =
       await api.delete(`${apiPrefix}/sessions/${session.id}`)
       onDeleted()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     }
   }
 

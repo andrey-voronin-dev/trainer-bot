@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
-import { api } from '../../api/client'
+import { api, errorText } from '../../api/client'
 import type {
   ExerciseDictionary, LiveExercise, LiveSession, LiveSet, LiveWorkout as Live, NewSetRequest,
 } from '../../api/types'
@@ -420,7 +420,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       sync.queued = null
       showOrder(sessionId, sync.confirmed)
       tg?.HapticFeedback?.notificationOccurred('error')
-      setError(`Порядок не сохранился, вернул как было: ${e instanceof Error ? e.message : 'ошибка сети'}`)
+      setError(`Порядок не сохранился, вернул как было: ${errorText(e)}`)
     }
   }
 
@@ -593,7 +593,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
             await api.delete(`/api/live/sets/${setId}`)
           }
         } catch (e) {
-          setError(`Не удалось удалить: ${e instanceof Error ? e.message : 'нет связи'}`)
+          setError(`Не удалось удалить: ${errorText(e)}`)
           return
         }
       }
@@ -662,7 +662,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
         added.push(name)
       }
     } catch (e) {
-      throw new AddExercisesError(added, e instanceof Error ? e.message : 'Ошибка')
+      throw new AddExercisesError(added, errorText(e))
     } finally {
       for (const [targetId, name] of Object.entries(first)) {
         const id = Number(targetId)
@@ -691,7 +691,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       if (selected?.planKey === pk) resetEditor()
       tg?.HapticFeedback?.notificationOccurred('success')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     }
   }
 
@@ -708,7 +708,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       tg?.HapticFeedback?.notificationOccurred('success')
       onFinished()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
       setSheet(null)
     }
@@ -724,7 +724,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
       tg?.HapticFeedback?.notificationOccurred('warning')
       onDeleted()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
       setSheet(null)
     }
