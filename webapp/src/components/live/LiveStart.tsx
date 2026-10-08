@@ -74,7 +74,7 @@ function DaysNumber({ days, tone, className = '' }: { days: number | null; tone:
   const cells = Math.max(2, text.length)
   return (
     <span className={`st-num ${className}`} style={{ '--g': tone.ghost, color: tone.color, '--cells': cells } as CSSProperties}>
-      <Digits value={text} cells={cells} className="st-fit" label={days === null ? 'ещё не делал' : `${days}`} />
+      <Digits value={text} cells={cells} className="st-fit" label={days === null ? 'ещё не было' : `${days}`} />
     </span>
   )
 }
@@ -249,7 +249,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
     const title = plan?.name ?? (past ? sessionName(past) : 'С нуля')
     const exercises = plan?.exercises ?? past?.exercises.map(e => e.exercise) ?? []
     const days = plan ? planDays(plan) : past ? daysBetween(mskDate(past.started_at), today) : null
-    const caption = plan ? (days === null ? 'ещё не делал' : daysAgoCaption(days)) : past ? daysAgoCaption(days ?? 0) : ''
+    const caption = plan ? (days === null ? 'ещё не было' : daysAgoCaption(days)) : past ? daysAgoCaption(days ?? 0) : ''
     const action = plan ? (
       <button type="button" className="t-lk" style={{ color: tone.color }} onClick={() => setEditing({ kind: 'edit', userId: id, plan })}>
         Изменить
@@ -312,8 +312,8 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
           <span className="t-bs" style={{ display: 'block' }}>{plan.name}</span>
           <span className="t-s" style={{ display: 'block' }}>{exercisesCount(plan.exercises.length)}</span>
         </span>
-        <span className="t-s st-opt__cap">{days === null ? 'ещё не делал' : daysAgoCaption(days)}</span>
-        <Digits value={days === null ? '' : String(days)} cells={2} className="st-rown" label={days === null ? 'ещё не делал' : String(days)} />
+        <span className="t-s st-opt__cap">{days === null ? 'ещё не было' : daysAgoCaption(days)}</span>
+        <Digits value={days === null ? '' : String(days)} cells={2} className="st-rown" label={days === null ? 'ещё не было' : String(days)} />
       </button>
     )
   }

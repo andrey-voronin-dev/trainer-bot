@@ -146,7 +146,7 @@ describe('«Тренер» → «Расписание»', () => {
 
     fireEvent.click(slot('записать клиента на 20:00'))
     const pick = screen.getByRole('dialog', { name: 'Кого записать на 20:00' })
-    expect(within(pick).getByRole('button', { name: /^Артём/ }).textContent).toBe('Артёмещё не тренировался')
+    expect(within(pick).getByRole('button', { name: /^Артём/ }).textContent).toBe('Артёмтренировок не было')
     fireEvent.click(within(pick).getByRole('button', { name: /^Макс/ }))
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/admin/bookings')).toEqual([{ user_id: 22, slot_time: '2026-10-04T17:00:00Z' }]))
 

@@ -3,6 +3,10 @@ from collections.abc import Callable
 
 from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup
 
+# The button left of the message field that opens the Mini App; the bot sets it itself on
+# start (bot/main.py), so the texts that name it are always right.
+MENU_BUTTON_TEXT = "Тренировки"
+
 BTN_NEW_WORKOUT = "Новая тренировка"
 BTN_BODYWEIGHT = "Записать вес"
 BTN_STATS = "Статистика"

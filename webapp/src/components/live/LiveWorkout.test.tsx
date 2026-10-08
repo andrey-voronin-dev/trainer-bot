@@ -666,7 +666,7 @@ describe('Adding exercises: «Добавить упражнения»', () => {
     })
     await openPicker(fetchMock)
     await waitFor(() => expect(within(pickRow(BENCH)).getByText('прошлый раз 70 × 8')).toBeTruthy())
-    expect(within(pickRow(ROW)).getByText('ещё не делал')).toBeTruthy()
+    expect(within(pickRow(ROW)).getByText('ещё не было')).toBeTruthy()
     expect(within(pickRow(CURL)).getByText('уже в тренировке')).toBeTruthy()
 
     fireEvent.click(within(picker()).getByRole('button', { name: 'руки' }))

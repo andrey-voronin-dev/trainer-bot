@@ -10,8 +10,8 @@ ABOUT = (
     "Здесь всё по тренировкам:\n"
     "— записывать подходы прямо по ходу тренировки\n"
     "— отмечать вес\n"
-    "— записываться на занятие к Андрею, бот напомнит за день и за час\n\n"
-    "Начать — кнопка «Тренировки» внизу."
+    "— записываться на занятие к тренеру, бот напомнит за день и за час\n\n"
+    "Начать — кнопка «Тренировки» слева от поля ввода."
 )
 TRAINER_NOTE = "Для тебя ещё вкладка «Тренер» в приложении и команда /export."
 
@@ -73,3 +73,29 @@ async def test_help_repeats_the_list(harness):
 
     assert texts(await harness.send(user, "/help")) == [ABOUT]
     assert texts(await harness.send(trainer, "/help")) == [f"{ABOUT}\n\n{TRAINER_NOTE}"]
+
+
+async def test_menu_button_is_set_under_the_name_the_texts_use(monkeypatch):
+    """/start names the button «Тренировки»: the bot sets it itself, not @BotFather by hand."""
+    from aiogram.types import MenuButtonWebApp
+
+    from bot.config import settings
+    from bot.main import set_menu_button
+
+    calls = []
+
+    class Bot:
+        async def set_chat_menu_button(self, menu_button):
+            calls.append(menu_button)
+
+    monkeypatch.setattr(settings, "webapp_url", "https://example.org")
+    await set_menu_button(Bot())
+    (button,) = calls
+    assert isinstance(button, MenuButtonWebApp)
+    assert button.text == "Тренировки" and button.web_app.url == "https://example.org"
+    assert "«Тренировки»" in ABOUT
+
+    calls.clear()
+    monkeypatch.setattr(settings, "webapp_url", "")
+    await set_menu_button(Bot())
+    assert calls == []

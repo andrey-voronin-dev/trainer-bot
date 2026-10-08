@@ -119,9 +119,9 @@ const card = (region: HTMLElement) => region.querySelector('.st-card') as HTMLEl
 /** What the card says is chosen, and the caption above it. */
 const chosen = (region: HTMLElement) => card(region).getAttribute('aria-label')!.replace(/^Выбрано: /, '')
 const label = (region: HTMLElement) => region.querySelector(':scope > .t-l')!.textContent
-/** The number on the card: days since the source was done; «ещё не делал» when never. */
+/** The number on the card: days since the source was done; «ещё не было» when never. */
 const days = (region: HTMLElement) => card(region).querySelector('.st-num .sr-only')!.textContent
-/** The words under the number: «дня назад», «ещё не делал». */
+/** The words under the number: «дня назад», «ещё не было». */
 const caption = (region: HTMLElement) => card(region).querySelector('.st-foot > .t-s, .st-side > .t-s')?.textContent
 const showAll = (region: HTMLElement) => fireEvent.click(within(region).getByRole('button', { name: 'Показать все' }))
 /** The plans in the open list, in the order of the queue. */
@@ -166,12 +166,12 @@ describe('«Кто тренируется»: the trainer and the client booked n
     fireEvent.click(clientSlot())
 
     expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван16:00'])
-    expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
+    expect(sheetRows('Все клиенты')).toEqual(['Ольгатренировок не было'])
     expect(within(sheet()).getByRole('button', { name: /^Иван/ }).getAttribute('aria-pressed')).toBe('true')
 
     fireEvent.change(within(sheet()).getByLabelText('Поиск клиента'), { target: { value: 'оль' } })
     expect(within(sheet()).queryByText('Сегодня записаны')).toBeNull()
-    expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
+    expect(sheetRows('Все клиенты')).toEqual(['Ольгатренировок не было'])
 
     fireEvent.click(within(sheet()).getByRole('button', { name: /^Ольга/ }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -193,7 +193,7 @@ describe('«Кто тренируется»: the trainer and the client booked n
     fireEvent.click(clientSlot())
 
     expect(within(sheet()).queryByText('Сегодня записаны')).toBeNull()
-    expect(sheetRows('Все клиенты')).toEqual(['Иван01.10был', 'Пётр28.09был', 'Ольгаещё не тренировался'])
+    expect(sheetRows('Все клиенты')).toEqual(['Иван01.10последняя', 'Пётр28.09последняя', 'Ольгатренировок не было'])
     expect(within(sheet()).queryByRole('button', { name: 'Без клиента' })).toBeNull()
   })
 
@@ -244,8 +244,8 @@ describe('«С чего начать»: the next plan is chosen already', () => 
     expect(card(mine).classList.contains('st-card--tall')).toBe(true)
     expect(label(mine)).toBe('следующий по очереди')
     expect(within(card(mine)).getByText('Жим лёжа · Разводка гантелей')).toBeTruthy()
-    expect(days(mine)).toBe('ещё не делал')
-    expect(caption(mine)).toBe('ещё не делал')
+    expect(days(mine)).toBe('ещё не было')
+    expect(caption(mine)).toBe('ещё не было')
     expect(mine.querySelector('.st-list')).toBeNull()  // the rest only after «Показать все»
 
     showAll(mine)
@@ -301,7 +301,7 @@ describe('«С чего начать»: the next plan is chosen already', () => 
 
     expect(chosen(mine)).toBe('С нуля')
     expect(label(mine)).toBe('без плана')
-    expect(days(mine)).toBe('ещё не делал')
+    expect(days(mine)).toBe('ещё не было')
     showAll(mine)
     expect(listed(mine)).toEqual(['Грудь'])
 
@@ -352,7 +352,7 @@ describe('Plans are made and changed on the start screen', () => {
     const list = within(editor()).getByRole('list', { name: 'Упражнения плана' })
     expect([...list.querySelectorAll('.pe-row__name')].map(e => e.textContent)).toEqual(['Подтягивания', 'Присед'])
     // «прошлый раз» of each exercise, from one request
-    expect([...list.querySelectorAll('.pe-row .t-s')].map(e => e.textContent)).toEqual(['ещё не делал', 'прошлый раз 100 × 5'])
+    expect([...list.querySelectorAll('.pe-row .t-s')].map(e => e.textContent)).toEqual(['ещё не было', 'прошлый раз 100 × 5'])
     fireEvent.click(save())
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Новый план' })).toBeNull())

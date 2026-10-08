@@ -22,7 +22,7 @@ async def test_bodyweight_input_survives_restart(harness, session_factory):
     await harness.restart()
     (reply,) = texts(await harness.send(user, "81,5"))
 
-    assert "81.5 кг" in reply
+    assert "81,5 кг" in reply
     assert await harness.state(user) is None
 
 

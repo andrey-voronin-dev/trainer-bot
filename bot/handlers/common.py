@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from bot.config import settings
 from bot.db import queries
 from bot.db.models import User
-from bot.keyboards.reply import is_menu_button, main_menu_kb
+from bot.keyboards.reply import MENU_BUTTON_TEXT, is_menu_button, main_menu_kb
 from bot.states.fsm import BodyWeightFSM
 
 router = Router()
@@ -20,8 +20,8 @@ ABOUT = (
     "Здесь всё по тренировкам:\n"
     "— записывать подходы прямо по ходу тренировки\n"
     "— отмечать вес\n"
-    "— записываться на занятие к Андрею, бот напомнит за день и за час\n\n"
-    "Начать — кнопка «Тренировки» внизу."
+    "— записываться на занятие к тренеру, бот напомнит за день и за час\n\n"
+    f"Начать — кнопка «{MENU_BUTTON_TEXT}» слева от поля ввода."
 )
 TRAINER_NOTE = "Для тебя ещё вкладка «Тренер» в приложении и команда /export."
 

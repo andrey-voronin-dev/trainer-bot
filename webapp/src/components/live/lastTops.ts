@@ -18,7 +18,7 @@ export function useLastTops(userId: number | null, meId: number): Record<string,
   return tops
 }
 
-/** «прошлый раз 110 × 6» or «ещё не делал». */
+/** «прошлый раз 110 × 6» or «ещё не было». */
 export function lastTopText(top: LastTop | undefined): string {
-  return top ? `прошлый раз ${formatNumber(top.weight_kg)} × ${top.reps}` : 'ещё не делал'
+  return top ? `прошлый раз ${formatNumber(top.weight_kg)} × ${top.reps}` : 'ещё не было'
 }
