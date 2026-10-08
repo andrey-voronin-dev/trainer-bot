@@ -34,7 +34,8 @@ function Diff({ now, before, neutral }: { now: number | null; before: number | n
 }
 
 function Row({ name, now, before, unit = '', neutral }: { name: string; now: number | null; before: number | null; unit?: string; neutral?: boolean }) {
-  const text = (v: number | null) => (v === null ? '—' : `${formatNumber(v)}${unit}`)
+  // «11 324»: whole numbers grouped, fractions with a comma
+  const text = (v: number | null) => (v === null ? '—' : `${Number.isInteger(v) ? v.toLocaleString('ru-RU') : formatNumber(v)}${unit}`)
   return (
     <div className="pc-row">
       <span className="t-b pc-name">{name}</span>
@@ -79,8 +80,8 @@ export default function PeriodCompare({ apiPrefix }: Props) {
 
       <div className="pc-row pc-row--head">
         <span />
-        <span className="t-l pc-v">сейчас<br /><span className="t-tn">{shortDate(p1.start)}–{shortDate(p1.end)}</span></span>
-        <span className="t-l pc-v">до этого<br /><span className="t-tn">{shortDate(p2.start)}–{shortDate(p2.end)}</span></span>
+        <span className="t-l pc-v">сейчас<span className="pc-dates t-tn">{shortDate(p1.start)}–{shortDate(p1.end)}</span></span>
+        <span className="t-l pc-v">до этого<span className="pc-dates t-tn">{shortDate(p2.start)}–{shortDate(p2.end)}</span></span>
         <span className="t-l pc-d">разница</span>
       </div>
 
@@ -93,8 +94,9 @@ export default function PeriodCompare({ apiPrefix }: Props) {
           {(one.avg_bodyweight !== null || two.avg_bodyweight !== null) && (
             <Row name="Средний вес тела, кг" now={one.avg_bodyweight} before={two.avg_bodyweight} neutral />
           )}
-          {one.top_exercises.length > 0 && <span className="t-l pc-sub">лучший вес, кг</span>}
-          {one.top_exercises.map(ex => (
+          {one.top_exercises.some(ex => ex.max_weight > 0) && <span className="t-l pc-sub">лучший вес, кг</span>}
+          {/* done with the body's own weight: 0 against 0 says nothing — its reps are on the board above */}
+          {one.top_exercises.filter(ex => ex.max_weight > 0).map(ex => (
             <Row
               key={ex.name}
               name={ex.name}

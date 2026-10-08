@@ -23,8 +23,8 @@
 }
 .sv-best { display: flex; align-items: flex-end; gap: 12px; }
 /* the record as big as fits next to «+10 за месяц»: a cell is about 0.53 em */
-.sv-best .n104 { font-size: min(104px, calc((100cqw - 110px) / (var(--cells, 3) * 0.53))); }
-.sv-best__side { display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; white-space: nowrap; }
+.sv-best .n104 { font-size: min(104px, calc((100cqw - 132px) / (var(--cells, 3) * 0.53))); }
+.sv-best__side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; }
 .sv-recs { flex: 1; display: flex; flex-direction: column; }
 .sv-rec {
   flex: 1;
@@ -229,10 +229,11 @@
 .pc { display: flex; flex-direction: column; gap: 4px; }
 .pc-len { margin-bottom: 8px; }
 .pc-len button { flex: 1; }
-.pc-row { display: grid; grid-template-columns: minmax(0, 1fr) 72px 72px 60px; gap: 8px; align-items: baseline; min-height: 44px; padding: 10px 0; }
+.pc-row { display: grid; grid-template-columns: minmax(0, 1fr) 78px 78px 52px; gap: 6px; align-items: baseline; min-height: 44px; padding: 10px 0; }
 .pc-row--head { min-height: 0; padding: 0 0 4px; align-items: end; }
 .pc-name { min-width: 0; overflow-wrap: anywhere; }
 .pc-v, .pc-d { text-align: right; }
 .pc-sub { margin-top: 8px; }
+.pc-dates { display: block; font-weight: 400; white-space: nowrap; }
 .cc-do { display: flex; flex-direction: column; gap: 8px; }
 .sc-for { margin-bottom: 8px; }

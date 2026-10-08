@@ -231,7 +231,7 @@ function Board({
       )}
       {!ex && <span className="t-h2">Упражнений пока нет</span>}
       <div className="t-s t-tn">
-        {editing ?? (top ? `прошлый раз ${formatNumber(top.weight)} × ${top.reps}` : ex ? 'впервые — введи вес' : '')}
+        {editing ?? (top ? `прошлый раз ${formatNumber(top.weight)} × ${top.reps}` : ex ? (weight === null ? 'впервые — введи вес' : 'впервые') : '')}
       </div>
       <div className="lb-digits" style={{ '--g': tone.ghost, color, '--cells': cells } as CSSProperties}>
         <div className="lb-w-line">
@@ -810,7 +810,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
     // the first time: «Записать» waits for a weight; an exercise with the body's own weight is 0
     status = (
       <div className="lw-status t-c6">
-        <span className="t-bs" style={{ flex: 1 }}>Впервые — введи вес</span>
+        <span className="t-bs" style={{ flex: 1 }}>Без отягощения?</span>
         <button type="button" className="lw-status__btn t-c4" onClick={() => changeWeight(0)}>Свой вес</button>
       </div>
     )
