@@ -89,6 +89,22 @@ describe('The streak and the goal of the week', () => {
     expect(within(streak()).getByText('осталось сегодня')).toBeTruthy()
   })
 
+  it('more left than days left in the week: «уже не успеть» in grey, not «осталось сегодня 2»', async () => {
+    setup(CLIENT, { ...GOAL, done: 2 })  // Sunday, 2 of 4: two days would be needed today
+    expect(await screen.findByText('на этой неделе уже не успеть')).toBeTruthy()
+    expect((streak().querySelector('.hs-left .hs-frac') as HTMLElement).style.color).toBe('var(--hint)')
+  })
+
+  it('a goal the server did not take goes back to what the server has', async () => {
+    const fetchMock = setup(CLIENT).fetchMock
+    const goal = await screen.findByRole('button', { name: /изменить цель/ })
+    fireEvent.click(goal)
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError('Load failed')))
+    fireEvent.click(screen.getByRole('button', { name: 'Больше' }))
+    expect(screen.getByLabelText('цель: 5')).toBeTruthy()
+    await waitFor(() => expect(screen.getByLabelText('цель: 4')).toBeTruthy())
+  })
+
   it('a reached goal: «цель выполнена» in green', async () => {
     setup(CLIENT, { ...GOAL, goal: 3 })
     expect(await screen.findByText('цель выполнена')).toBeTruthy()

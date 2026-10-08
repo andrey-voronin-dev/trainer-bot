@@ -58,7 +58,7 @@ async def test_single_weigh_in_message_shows_moscow_date(harness, session_factor
 
     (reply,) = texts(await harness.click(user, StatsAction(action="bodyweight").pack()))
 
-    assert "02.03.2026 — 80.0 кг" in reply
+    assert "02.03.2026 — 80 кг" in reply
 
 
 async def test_charts_get_moscow_dates(harness, session_factory, monkeypatch):

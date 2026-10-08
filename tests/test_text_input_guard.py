@@ -62,3 +62,15 @@ async def test_menu_buttons_work_normally_outside_input(harness, menu):
     assert reply == "История тренировок пуста."
     (reply,) = texts(await harness.send(user, weight))
     assert reply.startswith("Введи свой текущий вес")
+
+
+async def test_bodyweight_out_of_range_is_asked_again(harness, session_factory):
+    """«5» or «780» is a typo: the same bounds as the Mini App, 20–300 kg."""
+    user = harness.user()
+    await harness.send(user, "/start")
+    await harness.send(user, "/bodyweight")
+
+    (reply,) = texts(await harness.send(user, "780"))
+    assert reply == "Вес — число от 20 до 300, например: 78,5"
+    (reply,) = texts(await harness.send(user, "78,5"))
+    assert reply.startswith("Вес <b>78,5 кг</b> записан")

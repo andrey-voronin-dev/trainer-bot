@@ -76,8 +76,8 @@ async def get_exercise_progress_route(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db_session),
 ) -> ExerciseProgressResponse:
-    resolved_name, data = await get_exercise_progress(db, current_user.id, name)
+    resolved_name, data = await get_exercise_progress(db, current_user.id, name, with_reps=True)
     return ExerciseProgressResponse(
         exercise_name=resolved_name,
-        data=[ExerciseProgressPoint(date=dt, max_weight=w) for dt, w in data],
+        data=[ExerciseProgressPoint(date=dt, max_weight=w, max_reps=r) for dt, w, r in data],
     )

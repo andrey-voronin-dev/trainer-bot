@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { errorText } from '../../api/client'
 import type { ExerciseDictionary } from '../../api/types'
 import { toneOf } from '../../lib/people'
 import { GripIcon, PlusIcon, TrashIcon } from '../Icons'
@@ -53,7 +54,7 @@ export default function PlanEditor({
     try {
       await action()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
     }
   }

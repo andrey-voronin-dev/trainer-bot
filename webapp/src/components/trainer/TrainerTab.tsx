@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
 import type { AdminUser, ClientOverview, ExerciseDictionary, Goal } from '../../api/types'
 import { shortDate } from '../../lib/calendar'
@@ -16,17 +16,22 @@ interface Props {
   meId: number
   /** Opened from «Записать клиента на этот день»: the schedule of that day. */
   bookDay?: string | null
+  /** «Начать тренировку» in a client's card. */
+  onStartWith?: (clientId: number) => void
 }
 
 /** «Тренер» (TR16, TR17): clients — weight, its weekly change, the last workout, the weekly goal
  *  with ± — and the schedule. A client opens their card (TR18). */
-export default function TrainerTab({ meId, bookDay }: Props) {
+export default function TrainerTab({ meId, bookDay, onStartWith }: Props) {
   const today = mskDate()
   const [mode, setMode] = useState<'clients' | 'schedule'>(bookDay ? 'schedule' : 'clients')
   const [clients, setClients] = useState<ClientOverview[] | null>(null)
   const [people, setPeople] = useState<AdminUser[]>([])
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
+  // «Записать» in a client's card: the schedule, where a free hour books this client at once
+  const [booking, setBooking] = useState<{ id: number; name: string } | null>(null)
+  const goalRequests = useRef<Record<number, number>>({})
 
   function load() {
     api.get<ClientOverview[]>('/api/admin/clients').then(setClients).catch(() => setClients([]))
@@ -40,14 +45,31 @@ export default function TrainerTab({ meId, bookDay }: Props) {
 
   async function changeGoal(client: ClientOverview, goal: number) {
     tg?.HapticFeedback?.selectionChanged()
+    const request = (goalRequests.current[client.id] ?? 0) + 1
+    goalRequests.current[client.id] = request
     setClients(prev => prev?.map(c => (c.id === client.id ? { ...c, goal: { ...c.goal, goal } } : c)) ?? null)
     const saved = await api.put<Goal>(`/api/admin/clients/${client.id}/goal`, { goal }).catch(() => null)
+    if (request !== goalRequests.current[client.id]) return
     if (saved) setClients(prev => prev?.map(c => (c.id === client.id ? { ...c, goal: saved } : c)) ?? null)
+    else {
+      // not saved: what the server has comes back, so the screen does not pretend
+      tg?.HapticFeedback?.notificationOccurred('error')
+      load()
+    }
   }
 
   const open = clients?.find(c => c.id === openId)
   if (open) {
-    return <ClientCard client={open} dictionary={dictionary} onBack={() => setOpenId(null)} onChanged={load} />
+    return (
+      <ClientCard
+        client={open}
+        dictionary={dictionary}
+        onBack={() => setOpenId(null)}
+        onChanged={load}
+        onStart={onStartWith ? () => onStartWith(open.id) : undefined}
+        onBook={() => { setBooking({ id: open.id, name: open.first_name }); setMode('schedule'); setOpenId(null) }}
+      />
+    )
   }
 
   function lastLine(c: ClientOverview): string | null {
@@ -62,12 +84,14 @@ export default function TrainerTab({ meId, bookDay }: Props) {
       <header className="t-head">
         <h1 className="t-h1">Тренер</h1>
         <div className="hc-views t-c4" role="radiogroup" aria-label="Раздел">
-          <button type="button" role="radio" aria-checked={mode === 'clients'} onClick={() => setMode('clients')}>Клиенты</button>
+          <button type="button" role="radio" aria-checked={mode === 'clients'} onClick={() => { setMode('clients'); setBooking(null) }}>Клиенты</button>
           <button type="button" role="radio" aria-checked={mode === 'schedule'} onClick={() => setMode('schedule')}>Расписание</button>
         </div>
       </header>
 
-      {mode === 'schedule' && <Schedule today={today} initialDay={bookDay} people={people} />}
+      {mode === 'schedule' && (
+        <Schedule today={today} initialDay={bookDay} people={people} client={booking} onClientDone={() => setBooking(null)} />
+      )}
 
       {mode === 'clients' && clients !== null && clients.length === 0 && <p className="t-s">Клиентов пока нет</p>}
       {mode === 'clients' && clients?.map(c => {

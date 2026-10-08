@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Effort } from '../../api/types'
 import type { SetMarks } from '../../lib/liveRows'
 import { EFFORT_LABELS } from '../../lib/sets'
+import { confirmAction } from '../../lib/telegram'
 import Sheet from './Sheet'
 
 /** A set of the exercise as the sheet lists it. */
@@ -30,16 +31,25 @@ export default function MarksSheet({ exercise, sets, initialKey, onSave, onClose
   const current = drafts[key]
   const change = (patch: Partial<SetMarks>) => setDrafts(d => ({ ...d, [key]: { ...d[key], ...patch } }))
 
+  const changes = () => sets
+    .map(s => ({ key: s.key, ...drafts[s.key], note: drafts[s.key].note?.trim() || null }))
+    .filter(d => !same(d, sets.find(s => s.key === d.key)!))
+
   function save() {
-    const changed = sets
-      .map(s => ({ key: s.key, ...drafts[s.key], note: drafts[s.key].note?.trim() || null }))
-      .filter(d => !same(d, sets.find(s => s.key === d.key)!))
-    onSave(changed)
+    onSave(changes())
+  }
+
+  /** ✕ or a tap past the sheet: what was ticked is not lost without a question. */
+  async function close() {
+    const changed = changes()
+    if (changed.length === 0) { onClose(); return }
+    if (await confirmAction('Сохранить пометки?')) onSave(changed)
+    else onClose()
   }
 
   const label = sets.find(s => s.key === key)?.label ?? ''
   return (
-    <Sheet title="Пометки" subtitle={`${exercise} · подход ${label}`} onClose={onClose} tall>
+    <Sheet title="Пометки" subtitle={`${exercise} · подход ${label}`} onClose={close} tall>
       <span className="t-l">Подход</span>
       <div className="mk-sets" role="group" aria-label="Подход">
         {sets.map(s => {

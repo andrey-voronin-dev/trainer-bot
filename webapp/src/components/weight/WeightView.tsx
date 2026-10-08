@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
-import { api } from '../../api/client'
+import { api, errorText } from '../../api/client'
 import type { BodyWeightEntry } from '../../api/types'
 import { shortDate, weekdayOf, WEEKDAYS } from '../../lib/calendar'
 import { formatNumber, parseNumber } from '../../lib/sets'
@@ -58,16 +58,22 @@ export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged
       setText('')
       onChanged?.()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     } finally {
       setBusy(false)
     }
   }
 
   async function remove(entry: BodyWeightEntry) {
-    if (!(await confirmAction(`Удалить запись веса ${entry.weight_kg} кг? Это нельзя отменить.`))) return
+    if (!(await confirmAction(`Удалить запись веса ${formatNumber(entry.weight_kg)} кг? Это нельзя отменить.`))) return
     const url = apiPrefix === '/api' ? `/api/bodyweight/${entry.id}` : `${apiPrefix}/bodyweight/${entry.id}`
-    await api.delete(url)
+    setError('')
+    try {
+      await api.delete(url)
+    } catch (e) {
+      setError(errorText(e))
+      return
+    }
     setEntries(prev => (prev ?? []).filter(e => e.id !== entry.id))
     setPicked(null)
     onChanged?.()
@@ -153,7 +159,7 @@ export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged
             const day = mskDate(e.logged_at)
             const wd = WEEKDAYS[weekdayOf(day)]
             return (
-              <button key={e.id} type="button" className="wv-row" onClick={() => setPicked(e)}>
+              <button key={e.id} type="button" className="wv-row" onClick={() => { setPicked(e); setError('') }}>
                 <span>{wd[0].toUpperCase() + wd.slice(1)}, {shortDate(day)}</span>
                 <span className="n n24">{e.weight_kg.toFixed(1)}</span>
               </button>
@@ -185,8 +191,9 @@ export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged
         <Sheet
           title={`${formatNumber(picked.weight_kg)} кг`}
           subtitle={shortDate(mskDate(picked.logged_at))}
-          onClose={() => setPicked(null)}
+          onClose={() => { setPicked(null); setError('') }}
         >
+          {error && <p className="t-err" role="alert">{error}</p>}
           <button type="button" className="t-second" style={{ color: 'var(--danger)' }} onClick={() => remove(picked)}>
             Удалить замер
           </button>

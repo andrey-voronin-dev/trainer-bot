@@ -134,7 +134,7 @@ async def admin_create_booking(
     except ValueError:
         raise HTTPException(status_code=409, detail="This slot is already taken")
     try:
-        await bot.send_message(body.user_id, f"Тренер записал вас на {format_slot_msk(slot_time)}")
+        await bot.send_message(body.user_id, f"Тренер записал тебя на {format_slot_msk(slot_time)}")
     except Exception:
         log.warning("Could not notify user about booking")
     return BookingSchema.model_validate(booking)
@@ -151,8 +151,10 @@ async def admin_cancel_booking(
         booking = await cancel_booking_admin(db, booking_id)
     except ValueError:
         raise HTTPException(status_code=404, detail="Booking not found")
+    if booking.slot_time < datetime.utcnow():
+        return  # a session that has been: nothing to warn the client about
     try:
-        await bot.send_message(booking.user_id, f"Тренер отменил вашу запись на {format_slot_msk(booking.slot_time)}")
+        await bot.send_message(booking.user_id, f"Тренер отменил твою запись на {format_slot_msk(booking.slot_time)}")
     except Exception:
         log.warning("Could not notify user about cancellation")
 
@@ -239,10 +241,10 @@ async def admin_client_exercise_progress(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
 ) -> ExerciseProgressResponse:
-    resolved_name, data = await get_exercise_progress(db, client_id, name)
+    resolved_name, data = await get_exercise_progress(db, client_id, name, with_reps=True)
     return ExerciseProgressResponse(
         exercise_name=resolved_name,
-        data=[ExerciseProgressPoint(date=d, max_weight=w) for d, w in data],
+        data=[ExerciseProgressPoint(date=d, max_weight=w, max_reps=r) for d, w, r in data],
     )
 
 

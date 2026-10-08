@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api/client'
+import { api, errorText } from '../api/client'
 import type { LiveWorkout as Live, User } from '../api/types'
 import BookingTab from '../components/booking/BookingTab'
 import TrainTab from '../components/home/TrainTab'
@@ -29,15 +29,29 @@ export default function Home() {
   const [version, setVersion] = useState(0)
   // «Записать клиента» / «Записаться на этот день» from the calendar
   const [bookDay, setBookDay] = useState<string | null>(null)
+  // «Начать тренировку» from a client's card: that client is chosen on the start screen
+  const [startClient, setStartClient] = useState<number | null>(null)
+
+  /** Who opens the app; nothing works before it. Without a connection it says so, offers
+   *  «Повторить» and tries again by itself when the phone is back online. */
+  function loadMe() {
+    setError('')
+    api.get<User>('/api/auth/me')
+      .then(me => { setUser(me); loadLive() })
+      .catch(e => setError(errorText(e)))
+  }
 
   useEffect(() => {
-    api.get<User>('/api/auth/me')
-      .then(setUser)
-      .catch(e => setError(e instanceof Error ? e.message : 'API недоступен'))
-    loadLive()
+    loadMe()
     // sets recorded with no connection last time, if the app was closed before they went out
     void outbox.flush()
   }, [])
+
+  useEffect(() => {
+    if (user || !error) return
+    window.addEventListener('online', loadMe)
+    return () => window.removeEventListener('online', loadMe)
+  }, [user, error])
 
   async function loadLive() {
     try {
@@ -48,7 +62,8 @@ export default function Home() {
   /** Opens at once with what the tab already has — waiting for the server made the tap feel
    *  dead on a phone. What the server has right now comes after and replaces the screen only
    *  when it differs (sets recorded or a workout started on another device). */
-  async function openWorkout() {
+  async function openWorkout(client: number | null = null) {
+    setStartClient(client)
     tg?.HapticFeedback?.impactOccurred('medium')
     setLiveView(live ? 'live' : 'start')
     const current = await api.get<Live | null>('/api/live').catch(() => undefined)
@@ -84,12 +99,21 @@ export default function Home() {
 
   return (
     <div className="page command-page">
-      {!user && (error ? <p className="t-err" role="alert">API недоступен: {error}</p> : <p className="t-s">Загрузка…</p>)}
+      {!user && (error ? (
+        <div className="home-off">
+          <p className="t-err" role="alert">{error}</p>
+          {outbox.state().size > 0 && (
+            <p className="t-s">Подходы, записанные без связи, не пропали — уйдут, когда она появится.</p>
+          )}
+          <button type="button" className="t-main" onClick={loadMe}>Повторить</button>
+        </div>
+      ) : <p className="t-s">Загрузка…</p>)}
 
       {user && liveView === 'start' && (
         <LiveStart
           me={{ id: user.id, first_name: user.first_name }}
           isTrainer={user.is_admin}
+          initialClient={startClient}
           onStarted={started => { setLive(started); setLiveView('live') }}
           onNoteSaved={workoutSaved}
           onClose={closeWorkout}
@@ -107,13 +131,13 @@ export default function Home() {
       )}
 
       {user && !liveView && section === 'train' && (
-        <TrainTab user={user} live={live} version={version} onStart={openWorkout} onBook={book} />
+        <TrainTab user={user} live={live} version={version} onStart={() => openWorkout()} onBook={book} />
       )}
       {user && !liveView && section === 'stats' && <StatsView key={version} apiPrefix="/api" title="Статистика" />}
       {user && !liveView && section === 'body' && (
         <WeightView apiPrefix="/api" title="Вес" canAdd onChanged={() => setVersion(v => v + 1)} />
       )}
-      {user && !liveView && section === 'admin' && isTrainer && <TrainerTab key={bookDay ?? ''} meId={user.id} bookDay={bookDay} />}
+      {user && !liveView && section === 'admin' && isTrainer && <TrainerTab key={bookDay ?? ''} meId={user.id} bookDay={bookDay} onStartWith={id => openWorkout(id)} />}
       {user && !liveView && section === 'schedule' && !isTrainer && (
         <BookingTab key={bookDay ?? ''} trainerName={user.trainer_name ?? null} bookDay={bookDay} />
       )}

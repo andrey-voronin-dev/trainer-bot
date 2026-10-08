@@ -23,8 +23,8 @@
 }
 .sv-best { display: flex; align-items: flex-end; gap: 12px; }
 /* the record as big as fits next to «+10 за месяц»: a cell is about 0.53 em */
-.sv-best .n104 { font-size: min(104px, calc((100cqw - 110px) / (var(--cells, 3) * 0.53))); }
-.sv-best__side { display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; white-space: nowrap; }
+.sv-best .n104 { font-size: min(104px, calc((100cqw - 132px) / (var(--cells, 3) * 0.53))); }
+.sv-best__side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding-bottom: 2px; }
 .sv-recs { flex: 1; display: flex; flex-direction: column; }
 .sv-rec {
   flex: 1;
@@ -199,6 +199,7 @@
   cursor: pointer;
 }
 .sc-slot.is-booked { background: var(--view); }
+.sc-slot.is-booked:disabled { color: var(--hint); }
 .sc-slot:disabled { cursor: default; }
 .sc-slot.is-busy, .sc .sc-slot:disabled:not(.is-booked) { color: var(--dim); text-decoration: line-through; }
 .sc-slot.is-mine { background: var(--done); color: var(--green); }
@@ -210,3 +211,29 @@
 .bk-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 0 0 12px; background: var(--view); }
 .bk-row .t-bs { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bk-row .t-lk { padding: 0 14px; }
+.sv-rec__own { display: inline-flex; align-items: baseline; gap: 8px; }
+
+/* ── «Изменить тренировку» ───────────────────────────────── */
+.se { display: flex; flex-direction: column; gap: 12px; }
+.se-when { display: flex; gap: 8px; }
+.se-field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.se-field--short { flex: 0 0 96px; }
+.se-ex { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--view); }
+.se-set { display: flex; align-items: center; gap: 8px; }
+.se-set__no { min-width: 24px; }
+.se-set__no em { font-style: normal; margin-left: 2px; }
+.se-set .se-set__in { width: 76px; padding: 10px 8px; text-align: center; }
+.se-set__bin { margin-left: auto; }
+
+/* ── «Сравнить два периода» ──────────────────────────────── */
+.pc { display: flex; flex-direction: column; gap: 4px; }
+.pc-len { margin-bottom: 8px; }
+.pc-len button { flex: 1; }
+.pc-row { display: grid; grid-template-columns: minmax(0, 1fr) 78px 78px 52px; gap: 6px; align-items: baseline; min-height: 44px; padding: 10px 0; }
+.pc-row--head { min-height: 0; padding: 0 0 4px; align-items: end; }
+.pc-name { min-width: 0; overflow-wrap: anywhere; }
+.pc-v, .pc-d { text-align: right; }
+.pc-sub { margin-top: 8px; }
+.pc-dates { display: block; font-weight: 400; white-space: nowrap; }
+.cc-do { display: flex; flex-direction: column; gap: 8px; }
+.sc-for { margin-bottom: 8px; }

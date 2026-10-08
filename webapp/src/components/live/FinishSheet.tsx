@@ -39,13 +39,15 @@ export default function FinishSheet({ sessions, meId, planOf, labelOf, subtitle,
   const people = sessions.map(s => {
     const exercises = s.exercises.map(ex => ({
       name: ex.exercise,
-      rows: (planOf(s.session_id, ex.exercise)?.rows ?? []).filter(r => r.status === 'saved'),
+      // recorded on the phone counts: a set still on its way is sent before the workout ends
+      rows: (planOf(s.session_id, ex.exercise)?.rows ?? []).filter(r => r.status === 'saved' || r.status === 'saving'),
     }))
     const sets = exercises.reduce((n, ex) => n + ex.rows.filter(r => r.side !== 'L').length, 0)
     const done = exercises.filter(ex => ex.rows.length > 0).length
     return { s, tone: toneOf(s.user.id === meId), label: labelOf(s), exercises, sets, done }
   })
   const one = people.length === 1
+  const sending = people.reduce((n, p) => n + p.exercises.reduce((m, ex) => m + ex.rows.filter(r => r.status === 'saving' && r.side !== 'L').length, 0), 0)
 
   return (
     <Sheet title="Завершить тренировку?" subtitle={subtitle} onClose={onBack} tall noClose>
@@ -86,6 +88,12 @@ export default function FinishSheet({ sessions, meId, planOf, labelOf, subtitle,
             )))}
           </div>
         ))}
+        {sending > 0 && (
+          <p className="t-s">
+            {sending} {plural(sending, ['подход ещё отправляется', 'подхода ещё отправляются', 'подходов ещё отправляются'])} —
+            уйдут перед завершением
+          </p>
+        )}
         {unsaved > 0 && (
           <p className="t-err">
             {unsaved} {plural(unsaved, ['подход', 'подхода', 'подходов'])} не {unsaved === 1 ? 'сохранён' : 'сохранены'} —

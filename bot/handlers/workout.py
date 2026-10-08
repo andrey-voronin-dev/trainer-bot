@@ -3,11 +3,11 @@ from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 
 from bot.config import settings
-from bot.keyboards.reply import BTN_NEW_WORKOUT, menu_button
+from bot.keyboards.reply import BTN_NEW_WORKOUT, MENU_BUTTON_TEXT, menu_button
 
 router = Router()
 
-OPEN_APP_TEXT = "Открой приложение кнопкой меню внизу слева — тренировка записывается там, по подходам."
+OPEN_APP_TEXT = f"Открой приложение кнопкой «{MENU_BUTTON_TEXT}» слева от поля ввода — тренировка записывается там, по подходам."
 
 
 def open_workout_kb() -> InlineKeyboardMarkup | None:

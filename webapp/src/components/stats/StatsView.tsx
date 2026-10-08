@@ -61,13 +61,18 @@ export default function StatsView({ apiPrefix, title, onBack }: Props) {
   }, [apiPrefix, selected])
 
   const record = records?.find(r => r.name === selected)
+  // done with the body's own weight (0 kg): the record and the bars are reps, not kilos
+  const ownWeight = !!record && record.max_weight === 0
+  const valueOf = (p: { max_weight: number; max_reps?: number }) => (ownWeight ? p.max_reps ?? 0 : p.max_weight)
   const points = progress?.data ?? []
   const shown = points.slice(-BARS)
   // «+10 за месяц»: the record now against the best a month ago, when there is one
   const monthAgo = addDays(mskDate(), -30)
-  const before = points.filter(p => mskDate(p.date) <= monthAgo).map(p => p.max_weight)
-  const delta = record && before.length ? Math.round((record.max_weight - Math.max(...before)) * 100) / 100 : null
-  const weight = record ? dsegNumber(record.max_weight) : ''
+  const before = points.filter(p => mskDate(p.date) <= monthAgo).map(valueOf)
+  const best = record ? (ownWeight ? record.reps ?? 0 : record.max_weight) : 0
+  const delta = record && before.length ? Math.round((best - Math.max(...before)) * 100) / 100 : null
+  const weight = record ? dsegNumber(best) : ''
+  const unit = ownWeight ? 'повторов' : 'кг'
   const list = records ?? []
   const visible = all ? list : list.slice(0, RECORDS)
 
@@ -96,17 +101,17 @@ export default function StatsView({ apiPrefix, title, onBack }: Props) {
 
       {record && (
         <section className="sv-top t-c6" aria-label="Лучший вес">
-          <span className="t-l">{record.name} · лучший вес</span>
+          <span className="t-l">{record.name} · {ownWeight ? 'свой вес, больше всего повторов' : 'лучший вес'}</span>
           <div className="sv-best">
             <Digits
               value={weight}
               cells={weight.replace('.', '').length}
               className="tb n104"
-              label={`${formatNumber(record.max_weight)} кг`}
+              label={`${formatNumber(best)} ${unit}`}
               style={{ color: 'var(--accent)', '--g': 'var(--g-amber)', '--cells': weight.replace('.', '').length } as CSSProperties}
             />
             <span className="sv-best__side">
-              <span className="t-s">кг</span>
+              <span className="t-s">{unit}</span>
               {delta !== null && (
                 <span className="t-bs t-tn" style={{ color: delta > 0 ? 'var(--green)' : 'var(--hint)' }}>
                   {delta > 0 ? '+' : delta < 0 ? '−' : ''}{formatNumber(Math.abs(delta))} за месяц
@@ -116,9 +121,9 @@ export default function StatsView({ apiPrefix, title, onBack }: Props) {
           </div>
           {shown.length > 0 && (
             <LedBars
-              values={shown.map(p => p.max_weight)}
+              values={shown.map(valueOf)}
               labels={shown.map(p => shortDate(mskDate(p.date)))}
-              label={`${record.name}: лучший вес на последних тренировках — ${shown.map(p => formatNumber(p.max_weight)).join(', ')} кг`}
+              label={`${record.name}: ${ownWeight ? 'больше всего повторов' : 'лучший вес'} на последних тренировках — ${shown.map(p => formatNumber(valueOf(p))).join(', ')} ${unit}`}
             />
           )}
         </section>
@@ -136,7 +141,13 @@ export default function StatsView({ apiPrefix, title, onBack }: Props) {
               onClick={() => setSelected(r.name)}
             >
               <span className="sv-rec__name">{r.name}</span>
-              <span className="n n24" aria-label={`${formatNumber(r.max_weight)} на ${r.reps}`}>{dsegNumber(r.max_weight)} × {r.reps}</span>
+              {r.max_weight === 0 ? (
+                <span className="sv-rec__own" aria-label={`свой вес, ${r.reps} повторов`}>
+                  <span className="t-s">свой вес</span><span className="n n24">× {r.reps}</span>
+                </span>
+              ) : (
+                <span className="n n24" aria-label={`${formatNumber(r.max_weight)} на ${r.reps}`}>{dsegNumber(r.max_weight)} × {r.reps}</span>
+              )}
             </button>
           ))}
           {list.length > RECORDS && (

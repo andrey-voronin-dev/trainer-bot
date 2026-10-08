@@ -118,6 +118,7 @@ export interface ExercisePR {
 export interface ExerciseProgressPoint {
   date: string
   max_weight: number
+  max_reps?: number  // the most reps of a working set: progress of a bodyweight exercise
 }
 
 export interface ExerciseProgress {

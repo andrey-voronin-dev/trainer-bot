@@ -1,160 +1,111 @@
-import { useState } from 'react'
-import { api } from '../api/client'
+import { useEffect, useState } from 'react'
+import { api, errorText } from '../api/client'
 import type { PeriodCompareResponse } from '../api/types'
+import { addDays, shortDate } from '../lib/calendar'
+import { formatNumber } from '../lib/sets'
+import { mskDate } from '../lib/time'
 
 interface Props {
   // '/api' for the current user, '/api/admin/clients/{id}' for a trainer's client
   apiPrefix: string
 }
 
-type Period = { start: string; end: string }
+const LENGTHS = [
+  { days: 7, label: 'неделя' },
+  { days: 14, label: '2 недели' },
+  { days: 30, label: 'месяц' },
+]
 
-function localDateStr(d: Date): string {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
+/** The last `days` days up to today in Moscow and as many before them. */
+function periods(days: number) {
+  const end1 = mskDate()
+  const start1 = addDays(end1, -(days - 1))
+  const end2 = addDays(start1, -1)
+  return { p1: { start: start1, end: end1 }, p2: { start: addDays(end2, -(days - 1)), end: end2 } }
 }
 
-function computePeriods(days: number): { p1: Period; p2: Period } {
-  const now = new Date()
-  const e1 = new Date(now)
-  const s1 = new Date(now); s1.setDate(now.getDate() - (days - 1))
-  const e2 = new Date(s1); e2.setDate(s1.getDate() - 1)
-  const s2 = new Date(e2); s2.setDate(e2.getDate() - (days - 1))
-  return {
-    p1: { start: localDateStr(s1), end: localDateStr(e1) },
-    p2: { start: localDateStr(s2), end: localDateStr(e2) },
-  }
+/** «+3», «−2,5», «=»: more is green, less is just grey — fewer kilos is not a mistake. */
+function Diff({ now, before, neutral }: { now: number | null; before: number | null; neutral?: boolean }) {
+  if (now === null || before === null) return <span className="t-s pc-d">—</span>
+  const diff = Math.round((now - before) * 10) / 10
+  if (diff === 0) return <span className="t-s pc-d">=</span>
+  const color = neutral || diff < 0 ? 'var(--hint)' : 'var(--green)'
+  return <span className="t-bs t-tn pc-d" style={{ color }}>{diff > 0 ? '+' : '−'}{formatNumber(Math.abs(diff))}</span>
 }
 
-function daysLabel(n: number): string {
-  if (n === 1) return '1 день'
-  if (n >= 2 && n <= 4) return `${n} дня`
-  return `${n} дней`
+function Row({ name, now, before, unit = '', neutral }: { name: string; now: number | null; before: number | null; unit?: string; neutral?: boolean }) {
+  // «11 324»: whole numbers grouped, fractions with a comma
+  const text = (v: number | null) => (v === null ? '—' : `${Number.isInteger(v) ? v.toLocaleString('ru-RU') : formatNumber(v)}${unit}`)
+  return (
+    <div className="pc-row">
+      <span className="t-b pc-name">{name}</span>
+      <span className="t-bs t-tn pc-v">{text(now)}</span>
+      <span className="t-b t-tn pc-v" style={{ color: 'var(--hint)' }}>{text(before)}</span>
+      <Diff now={now} before={before} neutral={neutral} />
+    </div>
+  )
 }
 
-function fmtShort(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
-}
-
-function deltaColor(diff: number): string {
-  if (diff > 0) return 'var(--green)'
-  if (diff < 0) return 'var(--accent)'
-  return 'var(--hint)'
-}
-
-const tdL = { padding: '7px 8px', color: 'var(--hint)', fontSize: 12 } as const
-const tdV = { padding: '7px 8px', textAlign: 'center' as const, fontWeight: 600 }
-const tdD = { padding: '7px 8px', textAlign: 'center' as const, fontSize: 12 }
-const sep = {}  // rows differ by nothing but air: no lines
-
-function DeltaCell({ v1, v2 }: { v1: number | null; v2: number | null }) {
-  if (v1 === null || v2 === null) return <td style={tdD}>—</td>
-  const diff = +(v1 - v2).toFixed(1)
-  if (diff === 0) return <td style={{ ...tdD, color: 'var(--hint)' }}>=</td>
-  return <td style={{ ...tdD, color: deltaColor(diff) }}>{diff > 0 ? '+' : ''}{diff}</td>
-}
-
+/** «Сравнить два периода»: a week, two or a month against as many days before them — workouts,
+ *  the volume, the body weight and the best weight of each exercise. Shown as soon as a length
+ *  is picked. */
 export default function PeriodCompare({ apiPrefix }: Props) {
   const [days, setDays] = useState(7)
   const [result, setResult] = useState<PeriodCompareResponse | null>(null)
-  const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const { p1, p2 } = periods(days)
 
-  const { p1, p2 } = computePeriods(days)
-
-  async function load() {
-    setLoading(true)
+  useEffect(() => {
+    let alive = true
     setError('')
-    try {
-      const data = await api.get<PeriodCompareResponse>(
-        `${apiPrefix}/stats/compare?p1_start=${p1.start}&p1_end=${p1.end}&p2_start=${p2.start}&p2_end=${p2.end}`
-      )
-      setResult(data)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
-    } finally {
-      setLoading(false)
-    }
-  }
+    api.get<PeriodCompareResponse>(
+      `${apiPrefix}/stats/compare?p1_start=${p1.start}&p1_end=${p1.end}&p2_start=${p2.start}&p2_end=${p2.end}`,
+    )
+      .then(data => { if (alive) setResult(data) })
+      .catch(e => { if (alive) setError(errorText(e)) })
+    return () => { alive = false }
+  }, [apiPrefix, days])
 
+  const one = result?.period1
+  const two = result?.period2
   return (
-    <>
-      <div className="card" style={{ padding: '14px 16px', marginBottom: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <span className="hint" style={{ fontSize: 12 }}>Период сравнения</span>
-          <strong style={{ color: 'var(--accent)', fontSize: 15 }}>{daysLabel(days)}</strong>
-        </div>
-        <input
-          type="range" min={1} max={30} value={days}
-          aria-label="Длина периода, дней"
-          onChange={e => { setDays(+e.target.value); setResult(null) }}
-          style={{ width: '100%', accentColor: 'var(--accent)' }}
-        />
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 12 }}>
-          <div>
-            <span className="hint">Сейчас: </span>
-            <span>{fmtShort(p1.start)} — {fmtShort(p1.end)}</span>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <span className="hint">До этого: </span>
-            <span>{fmtShort(p2.start)} — {fmtShort(p2.end)}</span>
-          </div>
-        </div>
+    <div className="pc">
+      <div className="hc-views t-c4 pc-len" role="radiogroup" aria-label="Длина периода">
+        {LENGTHS.map(l => (
+          <button key={l.days} type="button" role="radio" aria-checked={days === l.days} onClick={() => setDays(l.days)}>
+            {l.label}
+          </button>
+        ))}
       </div>
-      <button type="button" className="t-main" onClick={load} disabled={loading}>
-        {loading ? 'Считаю…' : 'Сравнить'}
-      </button>
-      {error && <p className="t-err">{error}</p>}
 
-      {result && (
-        <div className="card" style={{ marginTop: 12, overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-            <thead>
-              <tr>
-                <th style={{ ...tdL, fontWeight: 400 }} />
-                <th style={{ ...tdV, color: 'var(--accent)' }}>Сейчас</th>
-                <th style={{ ...tdV, color: 'var(--hint)', fontWeight: 400 }}>До этого</th>
-                <th style={{ ...tdD, color: 'var(--hint)', fontWeight: 400 }}>разница</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr style={sep}>
-                <td style={tdL}>Тренировок</td>
-                <td style={tdV}>{result.period1.sessions_count}</td>
-                <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{result.period2.sessions_count}</td>
-                <DeltaCell v1={result.period1.sessions_count} v2={result.period2.sessions_count} />
-              </tr>
-              <tr style={sep}>
-                <td style={tdL}>Объём, кг</td>
-                <td style={tdV}>{Math.round(result.period1.total_volume).toLocaleString('ru-RU')}</td>
-                <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{Math.round(result.period2.total_volume).toLocaleString('ru-RU')}</td>
-                <DeltaCell v1={result.period1.total_volume} v2={result.period2.total_volume} />
-              </tr>
-              {(result.period1.avg_bodyweight !== null || result.period2.avg_bodyweight !== null) && (
-                <tr style={sep}>
-                  <td style={tdL}>Средний вес тела</td>
-                  <td style={tdV}>{result.period1.avg_bodyweight !== null ? `${result.period1.avg_bodyweight} кг` : '—'}</td>
-                  <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{result.period2.avg_bodyweight !== null ? `${result.period2.avg_bodyweight} кг` : '—'}</td>
-                  <td style={tdD}>—</td>
-                </tr>
-              )}
-              {result.period1.top_exercises.map(ex => {
-                const ex2 = result.period2.top_exercises.find(e => e.name === ex.name)
-                return (
-                  <tr key={ex.name} style={sep}>
-                    <td style={tdL}>{ex.name}</td>
-                    <td style={tdV}>{ex.max_weight} кг</td>
-                    <td style={{ ...tdV, fontWeight: 400, color: 'var(--hint)' }}>{ex2 ? `${ex2.max_weight} кг` : '—'}</td>
-                    <DeltaCell v1={ex.max_weight} v2={ex2?.max_weight ?? null} />
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+      <div className="pc-row pc-row--head">
+        <span />
+        <span className="t-l pc-v">сейчас<span className="pc-dates t-tn">{shortDate(p1.start)}–{shortDate(p1.end)}</span></span>
+        <span className="t-l pc-v">до этого<span className="pc-dates t-tn">{shortDate(p2.start)}–{shortDate(p2.end)}</span></span>
+        <span className="t-l pc-d">разница</span>
+      </div>
+
+      {error && <p className="t-err" role="alert">{error}</p>}
+      {!result && !error && <p className="t-s">Считаю…</p>}
+      {one && two && (
+        <>
+          <Row name="Тренировок" now={one.sessions_count} before={two.sessions_count} />
+          <Row name="Объём, кг" now={Math.round(one.total_volume)} before={Math.round(two.total_volume)} />
+          {(one.avg_bodyweight !== null || two.avg_bodyweight !== null) && (
+            <Row name="Средний вес тела, кг" now={one.avg_bodyweight} before={two.avg_bodyweight} neutral />
+          )}
+          {one.top_exercises.some(ex => ex.max_weight > 0) && <span className="t-l pc-sub">лучший вес, кг</span>}
+          {/* done with the body's own weight: 0 against 0 says nothing — its reps are on the board above */}
+          {one.top_exercises.filter(ex => ex.max_weight > 0).map(ex => (
+            <Row
+              key={ex.name}
+              name={ex.name}
+              now={ex.max_weight}
+              before={two.top_exercises.find(e => e.name === ex.name)?.max_weight ?? null}
+            />
+          ))}
+        </>
       )}
-    </>
+    </div>
   )
 }

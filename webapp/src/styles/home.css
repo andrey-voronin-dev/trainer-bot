@@ -113,7 +113,8 @@
   padding: 5px 0;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px);
 }
-.hc-day.is-now { border-color: var(--accent); }
+/* today: amber digits, no frame — the one frame on the calendar is the chosen day */
+.hc-day.is-now .hc-num, .hc-day.is-now .n { color: var(--accent); }
 .hc-day.is-selected { border: 2px solid var(--accent); background: var(--selected); }
 .hc-day.is-outside { background: transparent; color: var(--dim); }
 .hc-wd { color: var(--hint); }
@@ -185,3 +186,6 @@
 .hw-value { color: var(--hint); text-align: right; }
 .hw-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .hw-edit { color: var(--accent); font-weight: 700; }
+
+/* No connection on opening: what happened, that nothing is lost, «Повторить» */
+.home-off { display: flex; flex-direction: column; gap: 12px; padding-top: 24px; }

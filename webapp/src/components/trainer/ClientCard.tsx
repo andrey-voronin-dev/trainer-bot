@@ -8,7 +8,7 @@ import { mskDate, mskTime } from '../../lib/time'
 import { changeColor, signed } from '../../lib/weight'
 import { workoutTitle } from '../../lib/workouts'
 import Digits from '../Digits'
-import { BackIcon, BarsIcon, ForwardIcon, ScalesIcon } from '../Icons'
+import { BackIcon, BarsIcon, ChevronIcon, ForwardIcon, ScalesIcon } from '../Icons'
 import WorkoutSheet from '../home/WorkoutSheet'
 import StatsView from '../stats/StatsView'
 import WeightView from '../weight/WeightView'
@@ -18,22 +18,37 @@ interface Props {
   dictionary: ExerciseDictionary | null
   onBack: () => void
   onChanged: () => void
+  /** «Начать тренировку»: the start screen with this client chosen. */
+  onStart?: () => void
+  /** «Записать»: the schedule, where a free hour books this client. */
+  onBook: () => void
 }
+
+const PAGE = 5
 
 /** A client's card (TR18): the streak, the week, weight and its change; the last workouts (a tap
  *  opens one), the bookings ahead; «Статистика» and «Вес» of the client. */
-export default function ClientCard({ client, dictionary, onBack, onChanged }: Props) {
+export default function ClientCard({ client, dictionary, onBack, onChanged, onStart, onBook }: Props) {
   const prefix = `/api/admin/clients/${client.id}`
   const [sessions, setSessions] = useState<WorkoutSession[]>([])
+  const [hasMore, setHasMore] = useState(false)
   const [bookings, setBookings] = useState<Booking[]>([])
   const [openId, setOpenId] = useState<number | null>(null)
   const [view, setView] = useState<'card' | 'stats' | 'weight'>('card')
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
-    api.get<SessionsListResponse>(`${prefix}/sessions?limit=5&offset=0`).then(d => setSessions(d.sessions)).catch(() => {})
+    api.get<SessionsListResponse>(`${prefix}/sessions?limit=${PAGE}&offset=0`)
+      .then(d => { setSessions(d.sessions); setHasMore(d.has_more) })
+      .catch(() => {})
     api.get<Booking[]>(`${prefix}/bookings`).then(setBookings).catch(() => {})
   }, [prefix, version])
+
+  function more() {
+    api.get<SessionsListResponse>(`${prefix}/sessions?limit=${PAGE}&offset=${sessions.length}`)
+      .then(d => { setSessions(prev => [...prev, ...d.sessions.filter(s => !prev.some(p => p.id === s.id))]); setHasMore(d.has_more) })
+      .catch(() => {})
+  }
 
   if (view === 'stats') return <StatsView apiPrefix={prefix} title={`${client.first_name} · статистика`} onBack={() => setView('card')} />
   if (view === 'weight') {
@@ -97,6 +112,9 @@ export default function ClientCard({ client, dictionary, onBack, onChanged }: Pr
             <ForwardIcon size={18} />
           </button>
         ))}
+        {hasMore && (
+          <button type="button" className="t-toggle" onClick={more}><ChevronIcon open={false} size={16} />Показать ещё</button>
+        )}
       </section>
 
       {bookings.length > 0 && (
@@ -110,6 +128,11 @@ export default function ClientCard({ client, dictionary, onBack, onChanged }: Pr
           ))}
         </section>
       )}
+
+      <div className="cc-do">
+        {onStart && <button type="button" className="t-main" onClick={onStart}>Начать тренировку</button>}
+        <button type="button" className="t-second" onClick={onBook}>Записать</button>
+      </div>
 
       <div className="cc-go">
         <button type="button" className="t-second ic" onClick={() => setView('stats')}><BarsIcon size={20} />Статистика</button>

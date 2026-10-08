@@ -84,7 +84,6 @@ describe('Statistics: the best weight, its last workouts, the records', () => {
     await waitFor(() => expect(within(top()).getByText('Присед · лучший вес')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Сравнить два периода' }))
     const sheet = screen.getByRole('dialog', { name: 'Сравнить два периода' })
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Сравнить' }))
     expect(await within(sheet).findByText('Тренировок')).toBeTruthy()
 
     expect(requestedUrls(fetchMock).every(u => u.startsWith(prefix))).toBe(true)
@@ -97,5 +96,27 @@ describe('Statistics: the best weight, its last workouts, the records', () => {
     render(<StatsView apiPrefix="/api" title="Статистика" />)
     expect(await screen.findByText('Статистика появится после первой силовой тренировки')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Сравнить два периода' })).toBeNull()
+  })
+})
+
+describe('An exercise done with the body\'s own weight', () => {
+  it('the record and the bars are reps, not «лучший вес 0 кг»; the list says «свой вес × 15»', async () => {
+    mockApi({
+      '/api/stats/prs': [{ name: 'Подтягивания', max_weight: 0, reps: 15, last_done: '2026-10-04' }],
+      [`/api/stats/exercise/${enc('Подтягивания')}`]: {
+        exercise_name: 'Подтягивания',
+        data: [
+          { date: '2026-08-30T15:00:00', max_weight: 0, max_reps: 11 },
+          { date: '2026-10-04T15:00:00', max_weight: 0, max_reps: 15 },
+        ],
+      },
+    })
+    render(<StatsView apiPrefix="/api" title="Статистика" />)
+
+    expect(await screen.findByText('Подтягивания · свой вес, больше всего повторов')).toBeTruthy()
+    const top = screen.getByRole('region', { name: 'Лучший вес' })
+    expect(top.querySelector('.sv-best .sr-only')!.textContent).toBe('15 повторов')
+    await waitFor(() => expect(within(top).getByText('+4 за месяц')).toBeTruthy())
+    expect(screen.getByLabelText('свой вес, 15 повторов')).toBeTruthy()
   })
 })

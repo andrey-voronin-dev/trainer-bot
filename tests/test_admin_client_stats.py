@@ -27,6 +27,8 @@ async def test_trainer_gets_client_exercise_progress(api, session_factory):
     body = response.json()
     assert body["exercise_name"] == "Жим"
     assert [p["max_weight"] for p in body["data"]] == [20.0]
+    # the most reps of a working set: the progress of an exercise done with the body's own weight
+    assert all(isinstance(p["max_reps"], int) and p["max_reps"] > 0 for p in body["data"])
 
 
 async def test_trainer_compares_client_periods(api, session_factory):

@@ -15,7 +15,7 @@ interface Props {
 }
 
 /** «С кем тренируешься» (TR03): a search, those booked today with their time, then everyone
- *  else — the ones who trained lately first, with the date («был 30.09»). */
+ *  else — the ones who trained lately first, with the date («30.09 последняя»). */
 export default function ClientSheet({ people, booked, chosen, onPick, onClose, title = 'С кем тренируешься' }: Props) {
   const [query, setQuery] = useState('')
   const matches = (name: string) => !query.trim() || normalize(name).includes(normalize(query))
@@ -68,9 +68,9 @@ export default function ClientSheet({ people, booked, chosen, onPick, onClose, t
         {rest.map(p => row(p.id, p.first_name, p.last_done ? (
           <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
             <span className="n n24">{dayMonth(p.last_done)}</span>
-            <span className="t-s">был</span>
+            <span className="t-s">последняя</span>
           </span>
-        ) : <span className="t-s">ещё не тренировался</span>))}
+        ) : <span className="t-s">тренировок не было</span>))}
         {rest.length === 0 && today.length === 0 && <p className="t-s">Никого нет</p>}
       </div>
     </Sheet>

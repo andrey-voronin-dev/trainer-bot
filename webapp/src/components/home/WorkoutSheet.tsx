@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { WorkoutSession } from '../../api/types'
 import { workoutDetails } from '../../lib/workouts'
 import Sheet from '../live/Sheet'
-import SessionCard from '../SessionCard'
+import SessionEditor from '../SessionEditor'
 
 interface Props {
   session: WorkoutSession
@@ -24,10 +24,9 @@ export default function WorkoutSheet({ session, title, day, apiPrefix = '/api', 
     return (
       <Sheet title="Изменить тренировку" onClose={() => setEditing(false)} tall>
         <div className="t-sheet__body">
-          <SessionCard
+          <SessionEditor
             session={session}
             apiPrefix={apiPrefix}
-            startEditing
             onDone={() => setEditing(false)}
             onUpdated={onChanged}
             onDeleted={() => { onChanged(); onClose() }}

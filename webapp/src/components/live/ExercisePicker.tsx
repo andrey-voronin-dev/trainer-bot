@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties } from 'react'
-import { api } from '../../api/client'
+import { api, errorText } from '../../api/client'
 import type { DictionaryExercise, ExerciseDictionary, LastTop } from '../../api/types'
 import { findExact, searchExercises } from '../../lib/dictionary'
 import { CheckboxIcon, PlusIcon, SearchIcon } from '../Icons'
@@ -9,6 +9,7 @@ import Sheet from './Sheet'
 export interface OtherParticipant {
   sessionId: number
   label: string  // «И <label> тоже»
+  color?: string  // the person's colour: amber for «я», blue for the second one
 }
 
 /** Adding stopped part way: `added` went in, the rest did not. */
@@ -84,7 +85,7 @@ export default function ExercisePicker({
       // What went in is no longer marked; the failed one and the rest stay for another try.
       const added = e instanceof AddExercisesError ? e.added : []
       setMarked(prev => prev.filter(n => !added.includes(n)))
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
     }
   }
@@ -111,7 +112,7 @@ export default function ExercisePicker({
         mark(existing.name)
         backToSearch()
       } else {
-        setError(message.startsWith('409') ? 'Такое упражнение уже есть — найди его в поиске' : message)
+        setError(message.startsWith('409') ? 'Такое упражнение уже есть — найди его в поиске' : errorText(e))
       }
     } finally {
       setBusy(false)
@@ -213,7 +214,7 @@ export default function ExercisePicker({
           {marked.length > 0 && (
             <div className="pk-bar">
               {others.map(o => (
-                <label key={o.sessionId} className={`t-check${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`} style={{ '--c': 'var(--blue)' } as CSSProperties}>
+                <label key={o.sessionId} className={`t-check${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`} style={{ '--c': o.color ?? 'var(--blue)' } as CSSProperties}>
                   <input
                     type="checkbox"
                     className="vh"

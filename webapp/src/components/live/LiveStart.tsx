@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { api } from '../../api/client'
+import { api, errorText } from '../../api/client'
 import type {
   AdminBookingSlot, ExerciseDictionary, LiveWorkout, Plan, SessionsListResponse, WorkoutKind, WorkoutSession,
 } from '../../api/types'
@@ -17,6 +17,8 @@ import PlanEditor from './PlanEditor'
 interface Props {
   me: { id: number; first_name: string }
   isTrainer: boolean
+  /** Opened from a client's card: that client trains (with the trainer, who can switch off). */
+  initialClient?: number | null
   onStarted: (live: LiveWorkout) => void
   /** Boxing or another workout written as text: saved finished at once. */
   onNoteSaved: (sessions: WorkoutSession[]) => void
@@ -56,9 +58,15 @@ const daysAgoCaption = (days: number) => (days === 0 ? 'сегодня' : plural
 const sessionName = (s: WorkoutSession) =>
   s.notes || s.exercises.map(e => e.exercise).slice(0, 3).join(', ') || 'Тренировка'
 
-/** Today's booking closest ahead (or the one going on now): the default client of the trainer. */
+const HOUR = 60 * 60_000
+
+/** The booking going on now or starting within the hour: the default client of the trainer.
+ *  One booked for the evening is not chosen in the morning — the trainer may train alone. */
 function nearestBooked(booked: AdminBookingSlot[], now = Date.now()): AdminBookingSlot | undefined {
-  return booked.find(b => utc(b.slot_time).getTime() + 60 * 60_000 > now)
+  return booked.find(b => {
+    const start = utc(b.slot_time).getTime()
+    return start - HOUR <= now && now < start + HOUR
+  })
 }
 
 /** The number of a source on its card: days since it was done, or an unlit «88» (never done,
@@ -68,7 +76,7 @@ function DaysNumber({ days, tone, className = '' }: { days: number | null; tone:
   const cells = Math.max(2, text.length)
   return (
     <span className={`st-num ${className}`} style={{ '--g': tone.ghost, color: tone.color, '--cells': cells } as CSSProperties}>
-      <Digits value={text} cells={cells} className="st-fit" label={days === null ? 'ещё не делал' : `${days}`} />
+      <Digits value={text} cells={cells} className="st-fit" label={days === null ? 'ещё не было' : `${days}`} />
     </span>
   )
 }
@@ -77,11 +85,11 @@ function DaysNumber({ days, tone, className = '' }: { days: number | null; tone:
  *  and for strength what each participant starts from — their next plan is chosen already,
  *  «Показать все» opens the other plans, «Прошедшие» and «С нуля». Boxing and other are a text
  *  saved at once. «Начать» floats over the content. */
-export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClose }: Props) {
+export default function LiveStart({ me, isTrainer, initialClient = null, onStarted, onNoteSaved, onClose }: Props) {
   const people = useOtherPeople(isTrainer, me.id)
   const [meOn, setMeOn] = useState(true)
-  const [client, setClient] = useState<number | null>(null)
-  const clientTouched = useRef(false)
+  const [client, setClient] = useState<number | null>(initialClient)
+  const clientTouched = useRef(initialClient !== null)
   const [booked, setBooked] = useState<AdminBookingSlot[]>([])
   const [picking, setPicking] = useState(false)
   const [kind, setKind] = useState<WorkoutKind>('strength')
@@ -198,7 +206,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
         if (running) { onStarted(running); return }
         setError('У кого-то из участников уже идёт незавершённая тренировка')
       } else {
-        setError(message)
+        setError(errorText(e))
       }
       setBusy(false)
     }
@@ -212,7 +220,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
       tg?.HapticFeedback?.notificationOccurred('success')
       onNoteSaved(saved)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
       setBusy(false)
     }
   }
@@ -243,7 +251,7 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
     const title = plan?.name ?? (past ? sessionName(past) : 'С нуля')
     const exercises = plan?.exercises ?? past?.exercises.map(e => e.exercise) ?? []
     const days = plan ? planDays(plan) : past ? daysBetween(mskDate(past.started_at), today) : null
-    const caption = plan ? (days === null ? 'ещё не делал' : daysAgoCaption(days)) : past ? daysAgoCaption(days ?? 0) : ''
+    const caption = plan ? (days === null ? 'ещё не было' : daysAgoCaption(days)) : past ? daysAgoCaption(days ?? 0) : ''
     const action = plan ? (
       <button type="button" className="t-lk" style={{ color: tone.color }} onClick={() => setEditing({ kind: 'edit', userId: id, plan })}>
         Изменить
@@ -306,8 +314,8 @@ export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClo
           <span className="t-bs" style={{ display: 'block' }}>{plan.name}</span>
           <span className="t-s" style={{ display: 'block' }}>{exercisesCount(plan.exercises.length)}</span>
         </span>
-        <span className="t-s st-opt__cap">{days === null ? 'ещё не делал' : daysAgoCaption(days)}</span>
-        <Digits value={days === null ? '' : String(days)} cells={2} className="st-rown" label={days === null ? 'ещё не делал' : String(days)} />
+        <span className="t-s st-opt__cap">{days === null ? 'ещё не было' : daysAgoCaption(days)}</span>
+        <Digits value={days === null ? '' : String(days)} cells={2} className="st-rown" label={days === null ? 'ещё не было' : String(days)} />
       </button>
     )
   }

@@ -4,7 +4,7 @@ import logging
 import uvicorn
 
 from bot.db.base import init_db
-from bot.main import build_dispatcher_and_bot
+from bot.main import build_dispatcher_and_bot, set_menu_button
 from bot.reminders import reminder_loop
 from api.main import app
 
@@ -17,6 +17,7 @@ async def main() -> None:
     await init_db()
     bot, dp = build_dispatcher_and_bot()
     app.state.bot = bot
+    await set_menu_button(bot)
     config = uvicorn.Config(app, host="0.0.0.0", port=8080, log_level="info")
     server = uvicorn.Server(config)
     await asyncio.gather(

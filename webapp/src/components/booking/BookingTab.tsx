@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
-import { api } from '../../api/client'
+import { useEffect, useRef, useState } from 'react'
+import { api, errorText } from '../../api/client'
 import type { AvailabilityResponse, Booking } from '../../api/types'
 import { addDays, dayTitle, shortDayTitle } from '../../lib/calendar'
 import { dative, daySlots, sameSlot, utcDatesOf } from '../../lib/slots'
 import { confirmAction, tg } from '../../lib/telegram'
-import { mskDate, mskTime, utc } from '../../lib/time'
+import { daysBetween, mskDate, mskTime, utc } from '../../lib/time'
 import DayStrip from '../DayStrip'
 
 interface Props {
@@ -19,7 +19,9 @@ const DAYS_AHEAD = 30
  *  marked —, «Записаться» for the chosen hour, «Мои записи» with «Отменить». */
 export default function BookingTab({ trainerName, bookDay }: Props) {
   const today = mskDate()
-  const days = Array.from({ length: DAYS_AHEAD }, (_, i) => addDays(today, i))
+  // a day picked further ahead in the calendar widens the row up to it
+  const ahead = bookDay && bookDay >= today ? daysBetween(today, bookDay) + 1 : 0
+  const days = Array.from({ length: Math.max(DAYS_AHEAD, ahead) }, (_, i) => addDays(today, i))
   const [day, setDay] = useState(bookDay && days.includes(bookDay) ? bookDay : today)
   const [taken, setTaken] = useState<string[]>([])
   const [hours, setHours] = useState<{ start: number; end: number } | null>(null)
@@ -32,13 +34,18 @@ export default function BookingTab({ trainerName, bookDay }: Props) {
     api.get<Booking[]>('/api/bookings/my').then(setMine).catch(() => {})
   }
 
+  /** The day shown now: an answer for a day already left behind is dropped. */
+  const shownDay = useRef(day)
+
   function loadDay(d: string) {
+    shownDay.current = d
     Promise.all(utcDatesOf(d).map(date => api.get<AvailabilityResponse>(`/api/bookings/availability?date=${date}`)))
       .then(list => {
+        if (shownDay.current !== d) return
         setTaken(list.flatMap(a => a.booked_slots))
         setHours({ start: list[0].working_hours_start, end: list[0].working_hours_end })
       })
-      .catch(e => setError(e instanceof Error ? e.message : 'Ошибка'))
+      .catch(e => { if (shownDay.current === d) setError(errorText(e)) })
   }
 
   useEffect(loadMine, [])
@@ -55,7 +62,7 @@ export default function BookingTab({ trainerName, bookDay }: Props) {
       setChosen(null)
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Ошибка'
-      setError(message.startsWith('409') ? 'Это время только что заняли — выбери другое' : message)
+      setError(message.startsWith('409') ? 'Это время только что заняли — выбери другое' : errorText(e))
       setChosen(null)
     } finally {
       setBusy(false)
@@ -71,7 +78,7 @@ export default function BookingTab({ trainerName, bookDay }: Props) {
       setMine(prev => prev.filter(x => x.id !== b.id))
       loadDay(day)
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Ошибка')
+      setError(errorText(e))
     }
   }
 

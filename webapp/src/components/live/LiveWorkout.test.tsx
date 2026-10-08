@@ -154,6 +154,25 @@ describe('The scoreboard', () => {
     expect(rowTexts(CURL)).toEqual(Array(5).fill('7.5×10'))
   })
 
+  it('first time: «Свой вес» puts 0 kg — pull-ups need no typing', () => {
+    setup(workout(me([exercise(CURL, { last: null })])))
+    fireEvent.click(screen.getByRole('button', { name: 'Свой вес' }))
+    expect(recordButton().disabled).toBe(false)
+    expect(shown()).toBe('0 × 10')
+    expect(screen.queryByRole('button', { name: 'Свой вес' })).toBeNull()  // asked once, then gone
+  })
+
+  it('«повт…» types the reps in: twenty is one number, not twenty taps', () => {
+    setup(workout(me()))
+    fireEvent.click(screen.getByRole('button', { name: 'Ввести повторы' }))
+    const field = screen.getByRole('textbox', { name: 'Повторы' })
+    fireEvent.change(field, { target: { value: '2,5' } })
+    expect((screen.getByRole('button', { name: 'Готово' }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.change(field, { target: { value: '20' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Готово' }))
+    expect(shown()).toBe('12 × 20')
+  })
+
   it('no «вес на сторону»: an older per-side weight comes as the full weight, new sets go per_side: false', async () => {
     const last: LastSets = {
       date: '2026-09-25',
@@ -297,6 +316,13 @@ describe('Recording a set', () => {
     openPlan()
     expect(within(rows(CURL)[1]).getByLabelText('сохраняется')).toBeTruthy()
     closeSheet()
+    // «Завершить» counts what is recorded on the phone, not only what reached the server
+    fireEvent.click(screen.getByRole('button', { name: 'Завершить' }))
+    const summary = screen.getByRole('dialog', { name: 'Завершить тренировку?' })
+    expect(within(summary).queryByText(/эта тренировка не сохранится/)).toBeNull()
+    expect(within(summary).getByText(/2 подхода ещё отправляются/)).toBeTruthy()
+    expect(within(summary).queryByText('не начато')).toBeNull()
+    fireEvent.click(within(summary).getByRole('button', { name: 'Вернуться к тренировке' }))
 
     online = true
     window.dispatchEvent(new Event('online'))
@@ -469,6 +495,22 @@ describe('«План»: the whole workout in a sheet', () => {
     await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
     expect(confirm).toHaveBeenCalledWith('Удалить подход 1 (12 × 10)? Это нельзя отменить.')
     expect(rows(CURL)).toHaveLength(3)
+  })
+
+  it('a recorded set on the scoreboard to be edited has «Удалить» — no long press to find', async () => {
+    const { fetchMock } = setup(workout(me()), { 'DELETE /api/live/sets/900': null })
+    record()
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/live/sessions/41/sets')).toHaveLength(1))
+    openPlan()
+    await waitFor(() => expect(within(rows(CURL)[0]).getByLabelText('записан')).toBeTruthy())
+    fireEvent.click(rowBody(CURL, 0))
+    expect(screen.getByText('Правка подхода 1')).toBeTruthy()
+
+    const confirm = answerConfirm(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить' }))
+    await waitFor(() => expect(requests(fetchMock)).toContain('DELETE /api/live/sets/900'))
+    expect(confirm).toHaveBeenCalledWith('Удалить подход 1 (12 × 10)? Это нельзя отменить.')
+    expect(screen.queryByText('Правка подхода 1')).toBeNull()
   })
 
   it('a recorded set tapped in the plan is corrected on the scoreboard and PATCHed', async () => {
@@ -659,7 +701,7 @@ describe('Adding exercises: «Добавить упражнения»', () => {
     })
     await openPicker(fetchMock)
     await waitFor(() => expect(within(pickRow(BENCH)).getByText('прошлый раз 70 × 8')).toBeTruthy())
-    expect(within(pickRow(ROW)).getByText('ещё не делал')).toBeTruthy()
+    expect(within(pickRow(ROW)).getByText('ещё не было')).toBeTruthy()
     expect(within(pickRow(CURL)).getByText('уже в тренировке')).toBeTruthy()
 
     fireEvent.click(within(picker()).getByRole('button', { name: 'руки' }))
@@ -767,7 +809,7 @@ describe('Adding exercises: «Добавить упражнения»', () => {
     pick(SQUAT)
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 3' }))
 
-    expect((await within(picker()).findByRole('alert')).textContent).toContain('503')
+    expect((await within(picker()).findByRole('alert')).textContent).toBe('Сервер не ответил — попробуй ещё раз')
     expect([BENCH, ROW, SQUAT].map(markOf)).toEqual([null, '1', '2'])
     expect(within(pickRow(BENCH)).getByText('уже в тренировке')).toBeTruthy()  // the first went in
     fireEvent.click(screen.getByRole('button', { name: 'Добавить 2' }))  // another try

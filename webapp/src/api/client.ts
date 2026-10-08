@@ -15,9 +15,36 @@ function authHeaders(): Record<string, string> {
 /** The server answered with an error (4xx, 5xx). Anything else thrown by a request — a
  *  TypeError of fetch, an abort on timeout — means it did not get through. */
 export class ApiError extends Error {
+  /** FastAPI's «detail» when it is a line of text, else the whole answer. */
+  readonly detail: string
+
   constructor(readonly status: number, text: string) {
     super(`${status}: ${text}`)
+    let detail = text
+    try {
+      const parsed = JSON.parse(text)
+      if (typeof parsed?.detail === 'string') detail = parsed.detail
+    } catch { /* not JSON: the text as it is */ }
+    this.detail = detail
   }
+}
+
+/** What to tell a person about a failed request: never the raw «409: {"detail": …}». The
+ *  server's own words only when they are Russian (written for people); otherwise by status. */
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) {
+    if (/[а-яё]/i.test(e.detail)) return e.detail
+    if (e.status === 401 || e.status === 403) return 'Нет доступа — закрой приложение и открой заново'
+    if (e.status === 404) return 'Не нашлось — возможно, уже удалено'
+    if (e.status === 409) return 'Не получилось: данные уже изменились — открой экран заново'
+    if (e.status === 400 || e.status === 422) return 'Сервер не принял данные — проверь, что введено'
+    return 'Сервер не ответил — попробуй ещё раз'
+  }
+  // fetch without a connection throws TypeError («Load failed» on iPhone); a timeout — AbortError
+  // (an abort is a DOMException, which is not an Error everywhere)
+  if (e instanceof TypeError || (e as { name?: unknown } | null)?.name === 'AbortError') return 'Нет связи с сервером'
+  if (e instanceof Error && e.message) return e.message
+  return 'Ошибка'
 }
 
 async function request<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {

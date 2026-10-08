@@ -48,8 +48,8 @@ const USERS = [
 const booking = (booking_id: number, user_id: number, first_name: string, slot_time: string): AdminBookingSlot => ({
   booking_id, slot_time, user_id, first_name, username: null,
 })
-// Petr's hour is over, Ivan's is ahead: Ivan is the client of the trainer by default
-const TODAY = [booking(1, PETR, 'Пётр', '2026-10-04T08:00:00'), booking(2, IVAN, 'Иван', '2026-10-04T15:00:00')]
+// Petr's hour is over, Ivan's starts within the hour: Ivan is the client of the trainer by default
+const TODAY = [booking(1, PETR, 'Пётр', '2026-10-04T08:00:00'), booking(2, IVAN, 'Иван', '2026-10-04T13:00:00')]
 
 const STARTED: LiveWorkout = { joint_id: null, started_at: '2026-10-04T12:32:00Z', sessions: [] }
 
@@ -88,7 +88,7 @@ function plansServer(initial: Record<number, Plan[]>) {
   return routes
 }
 
-function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings: AdminBookingSlot[] = []) {
+function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings: AdminBookingSlot[] = [], initialClient: number | null = null) {
   const fetchMock = mockApi({
     '/api/admin/users': USERS,
     '/api/admin/bookings': bookings,
@@ -103,7 +103,7 @@ function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings:
   })
   const onStarted = vi.fn()
   const onNoteSaved = vi.fn()
-  render(<LiveStart me={ME} isTrainer={isTrainer} onStarted={onStarted} onNoteSaved={onNoteSaved} onClose={() => {}} />)
+  render(<LiveStart me={ME} isTrainer={isTrainer} initialClient={initialClient} onStarted={onStarted} onNoteSaved={onNoteSaved} onClose={() => {}} />)
   return { fetchMock, onStarted, onNoteSaved }
 }
 
@@ -119,9 +119,9 @@ const card = (region: HTMLElement) => region.querySelector('.st-card') as HTMLEl
 /** What the card says is chosen, and the caption above it. */
 const chosen = (region: HTMLElement) => card(region).getAttribute('aria-label')!.replace(/^Выбрано: /, '')
 const label = (region: HTMLElement) => region.querySelector(':scope > .t-l')!.textContent
-/** The number on the card: days since the source was done; «ещё не делал» when never. */
+/** The number on the card: days since the source was done; «ещё не было» when never. */
 const days = (region: HTMLElement) => card(region).querySelector('.st-num .sr-only')!.textContent
-/** The words under the number: «дня назад», «ещё не делал». */
+/** The words under the number: «дня назад», «ещё не было». */
 const caption = (region: HTMLElement) => card(region).querySelector('.st-foot > .t-s, .st-side > .t-s')?.textContent
 const showAll = (region: HTMLElement) => fireEvent.click(within(region).getByRole('button', { name: 'Показать все' }))
 /** The plans in the open list, in the order of the queue. */
@@ -165,18 +165,33 @@ describe('«Кто тренируется»: the trainer and the client booked n
     await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Иван — выбрать другого'))
     fireEvent.click(clientSlot())
 
-    expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван18:00'])
-    expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
+    expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван16:00'])
+    expect(sheetRows('Все клиенты')).toEqual(['Ольгатренировок не было'])
     expect(within(sheet()).getByRole('button', { name: /^Иван/ }).getAttribute('aria-pressed')).toBe('true')
 
     fireEvent.change(within(sheet()).getByLabelText('Поиск клиента'), { target: { value: 'оль' } })
     expect(within(sheet()).queryByText('Сегодня записаны')).toBeNull()
-    expect(sheetRows('Все клиенты')).toEqual(['Ольгаещё не тренировался'])
+    expect(sheetRows('Все клиенты')).toEqual(['Ольгатренировок не было'])
 
     fireEvent.click(within(sheet()).getByRole('button', { name: /^Ольга/ }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Ольга — выбрать другого')
     expect(await block('Ольга')).toBeTruthy()
+  })
+
+  it('opened from a client\'s card: that client is chosen, not the one booked now', async () => {
+    setup(true, {}, TODAY, PETR)
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Пётр — выбрать другого'))
+    fireEvent.click(clientSlot())
+    await waitFor(() => expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван16:00']))  // bookings came
+    expect(within(sheet()).getByRole('button', { name: /^Пётр/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a client booked for the evening is not chosen in the morning: still in «Сегодня записаны»', async () => {
+    setup(true, {}, [booking(2, IVAN, 'Иван', '2026-10-04T16:00:00')])
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Добавить клиента'))
+    fireEvent.click(clientSlot())
+    expect(sheetRows('Сегодня записаны')).toEqual(['Иван19:00'])
   })
 
   it('everyone not booked, the ones who trained lately first', async () => {
@@ -186,7 +201,7 @@ describe('«Кто тренируется»: the trainer and the client booked n
     fireEvent.click(clientSlot())
 
     expect(within(sheet()).queryByText('Сегодня записаны')).toBeNull()
-    expect(sheetRows('Все клиенты')).toEqual(['Иван01.10был', 'Пётр28.09был', 'Ольгаещё не тренировался'])
+    expect(sheetRows('Все клиенты')).toEqual(['Иван01.10последняя', 'Пётр28.09последняя', 'Ольгатренировок не было'])
     expect(within(sheet()).queryByRole('button', { name: 'Без клиента' })).toBeNull()
   })
 
@@ -237,8 +252,8 @@ describe('«С чего начать»: the next plan is chosen already', () => 
     expect(card(mine).classList.contains('st-card--tall')).toBe(true)
     expect(label(mine)).toBe('следующий по очереди')
     expect(within(card(mine)).getByText('Жим лёжа · Разводка гантелей')).toBeTruthy()
-    expect(days(mine)).toBe('ещё не делал')
-    expect(caption(mine)).toBe('ещё не делал')
+    expect(days(mine)).toBe('ещё не было')
+    expect(caption(mine)).toBe('ещё не было')
     expect(mine.querySelector('.st-list')).toBeNull()  // the rest only after «Показать все»
 
     showAll(mine)
@@ -294,7 +309,7 @@ describe('«С чего начать»: the next plan is chosen already', () => 
 
     expect(chosen(mine)).toBe('С нуля')
     expect(label(mine)).toBe('без плана')
-    expect(days(mine)).toBe('ещё не делал')
+    expect(days(mine)).toBe('ещё не было')
     showAll(mine)
     expect(listed(mine)).toEqual(['Грудь'])
 
@@ -345,7 +360,7 @@ describe('Plans are made and changed on the start screen', () => {
     const list = within(editor()).getByRole('list', { name: 'Упражнения плана' })
     expect([...list.querySelectorAll('.pe-row__name')].map(e => e.textContent)).toEqual(['Подтягивания', 'Присед'])
     // «прошлый раз» of each exercise, from one request
-    expect([...list.querySelectorAll('.pe-row .t-s')].map(e => e.textContent)).toEqual(['ещё не делал', 'прошлый раз 100 × 5'])
+    expect([...list.querySelectorAll('.pe-row .t-s')].map(e => e.textContent)).toEqual(['ещё не было', 'прошлый раз 100 × 5'])
     fireEvent.click(save())
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Новый план' })).toBeNull())

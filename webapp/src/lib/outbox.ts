@@ -6,7 +6,7 @@
  *  nothing — they go out the next time it is opened. An answer with an error from the server
  *  itself (4xx) drops the item and says so; no answer at all, a timeout or 5xx keep it for
  *  the next try (on «online», on coming back to the app, and after a growing pause). */
-import { api, ApiError } from '../api/client'
+import { api, ApiError, errorText } from '../api/client'
 
 export interface OutboxItem {
   id: string  // the set's client_uid for a new set, a fresh uid for anything else
@@ -91,7 +91,7 @@ async function run(): Promise<void> {
         items = items.filter(i => i !== item)
         save()
         setState({ offline: false })
-        finish({ id: item.id, ok: false, error: e.message })
+        finish({ id: item.id, ok: false, error: errorText(e) })
         continue
       }
       failures += 1

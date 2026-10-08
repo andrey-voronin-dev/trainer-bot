@@ -71,7 +71,7 @@ describe('Weight: the last entry, the mean of 7 days and its weekly change, hist
     const confirm = answerConfirm(true)
     fireEvent.click(within(screen.getByRole('dialog', { name: '78,2 кг' })).getByRole('button', { name: 'Удалить замер' }))
     await waitFor(() => expect(requests(fetchMock)).toContain(`DELETE ${prefix}/bodyweight/${ENTRIES[6].id}`))
-    expect(confirm).toHaveBeenCalledWith('Удалить запись веса 78.2 кг? Это нельзя отменить.')
+    expect(confirm).toHaveBeenCalledWith('Удалить запись веса 78,2 кг? Это нельзя отменить.')
     await waitFor(() => expect(rows()).toHaveLength(6))
   })
 })

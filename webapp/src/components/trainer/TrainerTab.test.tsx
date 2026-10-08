@@ -32,7 +32,7 @@ const BOOKINGS = [
   { booking_id: 3, slot_time: '2026-10-07T16:00:00', user_id: 21, first_name: 'Илья', username: null },
 ]
 
-function setup(bookDay: string | null = null) {
+function setup(bookDay: string | null = null, onStartWith = vi.fn()) {
   const fetchMock = mockApi({
     '/api/admin/clients': CLIENTS,
     '/api/admin/users': [
@@ -59,7 +59,7 @@ function setup(bookDay: string | null = null) {
     'POST /api/admin/bookings': ({ body }: MockRequest) => ({ id: 9, user_id: body.user_id, slot_time: body.slot_time, status: 'active', created_at: NOW }),
     'DELETE /api/admin/bookings/1': null,
   })
-  render(<TrainerTab meId={ME} bookDay={bookDay} />)
+  render(<TrainerTab meId={ME} bookDay={bookDay} onStartWith={onStartWith} />)
   return fetchMock
 }
 
@@ -125,6 +125,29 @@ describe('«Тренер» → «Клиенты»', () => {
   })
 })
 
+describe('A client’s card: do something with the client, not only look', () => {
+  it('«Начать тренировку» opens the start with this client', async () => {
+    const onStartWith = vi.fn()
+    setup(null, onStartWith)
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть: Илья' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Начать тренировку' }))
+    expect(onStartWith).toHaveBeenCalledWith(21)
+  })
+
+  it('«Записать»: the schedule, a free hour books this client at once, without asking whom', async () => {
+    const fetchMock = setup()
+    fireEvent.click(await screen.findByRole('button', { name: 'Открыть: Илья' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Записать' }))
+
+    expect(screen.getByText('Записываю: Илья — выбери час')).toBeTruthy()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'записать: Илья, 20:00' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'записать: Илья, 20:00' }))
+    await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/admin/bookings')).toEqual([{ user_id: 21, slot_time: '2026-10-04T17:00:00Z' }]))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(screen.queryByText(/Записываю/)).toBeNull())  // one booking, then the usual schedule
+  })
+})
+
 describe('«Тренер» → «Расписание»', () => {
   const slot = (name: string | RegExp) => screen.getByRole('button', { name })
 
@@ -146,7 +169,7 @@ describe('«Тренер» → «Расписание»', () => {
 
     fireEvent.click(slot('записать клиента на 20:00'))
     const pick = screen.getByRole('dialog', { name: 'Кого записать на 20:00' })
-    expect(within(pick).getByRole('button', { name: /^Артём/ }).textContent).toBe('Артёмещё не тренировался')
+    expect(within(pick).getByRole('button', { name: /^Артём/ }).textContent).toBe('Артёмтренировок не было')
     fireEvent.click(within(pick).getByRole('button', { name: /^Макс/ }))
     await waitFor(() => expect(bodiesOf(fetchMock, 'POST /api/admin/bookings')).toEqual([{ user_id: 22, slot_time: '2026-10-04T17:00:00Z' }]))
 
