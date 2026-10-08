@@ -17,6 +17,8 @@ import PlanEditor from './PlanEditor'
 interface Props {
   me: { id: number; first_name: string }
   isTrainer: boolean
+  /** Opened from a client's card: that client trains (with the trainer, who can switch off). */
+  initialClient?: number | null
   onStarted: (live: LiveWorkout) => void
   /** Boxing or another workout written as text: saved finished at once. */
   onNoteSaved: (sessions: WorkoutSession[]) => void
@@ -83,11 +85,11 @@ function DaysNumber({ days, tone, className = '' }: { days: number | null; tone:
  *  and for strength what each participant starts from — their next plan is chosen already,
  *  «Показать все» opens the other plans, «Прошедшие» and «С нуля». Boxing and other are a text
  *  saved at once. «Начать» floats over the content. */
-export default function LiveStart({ me, isTrainer, onStarted, onNoteSaved, onClose }: Props) {
+export default function LiveStart({ me, isTrainer, initialClient = null, onStarted, onNoteSaved, onClose }: Props) {
   const people = useOtherPeople(isTrainer, me.id)
   const [meOn, setMeOn] = useState(true)
-  const [client, setClient] = useState<number | null>(null)
-  const clientTouched = useRef(false)
+  const [client, setClient] = useState<number | null>(initialClient)
+  const clientTouched = useRef(initialClient !== null)
   const [booked, setBooked] = useState<AdminBookingSlot[]>([])
   const [picking, setPicking] = useState(false)
   const [kind, setKind] = useState<WorkoutKind>('strength')

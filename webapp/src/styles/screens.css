@@ -234,3 +234,5 @@
 .pc-name { min-width: 0; overflow-wrap: anywhere; }
 .pc-v, .pc-d { text-align: right; }
 .pc-sub { margin-top: 8px; }
+.cc-do { display: flex; flex-direction: column; gap: 8px; }
+.sc-for { margin-bottom: 8px; }

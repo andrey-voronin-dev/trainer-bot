@@ -88,7 +88,7 @@ function plansServer(initial: Record<number, Plan[]>) {
   return routes
 }
 
-function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings: AdminBookingSlot[] = []) {
+function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings: AdminBookingSlot[] = [], initialClient: number | null = null) {
   const fetchMock = mockApi({
     '/api/admin/users': USERS,
     '/api/admin/bookings': bookings,
@@ -103,7 +103,7 @@ function setup(isTrainer: boolean, plans: Record<number, Plan[]> = {}, bookings:
   })
   const onStarted = vi.fn()
   const onNoteSaved = vi.fn()
-  render(<LiveStart me={ME} isTrainer={isTrainer} onStarted={onStarted} onNoteSaved={onNoteSaved} onClose={() => {}} />)
+  render(<LiveStart me={ME} isTrainer={isTrainer} initialClient={initialClient} onStarted={onStarted} onNoteSaved={onNoteSaved} onClose={() => {}} />)
   return { fetchMock, onStarted, onNoteSaved }
 }
 
@@ -177,6 +177,14 @@ describe('«Кто тренируется»: the trainer and the client booked n
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Ольга — выбрать другого')
     expect(await block('Ольга')).toBeTruthy()
+  })
+
+  it('opened from a client\'s card: that client is chosen, not the one booked now', async () => {
+    setup(true, {}, TODAY, PETR)
+    await waitFor(() => expect(clientSlot().getAttribute('aria-label')).toBe('Клиент: Пётр — выбрать другого'))
+    fireEvent.click(clientSlot())
+    await waitFor(() => expect(sheetRows('Сегодня записаны')).toEqual(['Пётр11:00', 'Иван16:00']))  // bookings came
+    expect(within(sheet()).getByRole('button', { name: /^Пётр/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('a client booked for the evening is not chosen in the morning: still in «Сегодня записаны»', async () => {

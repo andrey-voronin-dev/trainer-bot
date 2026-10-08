@@ -13,13 +13,16 @@ interface Props {
   today: string
   initialDay?: string | null
   people: AdminUser[]  // everyone the trainer can book, with when they last trained
+  /** «Записать» from a client's card: a free hour books this client without asking whom. */
+  client?: { id: number; name: string } | null
+  onClientDone?: () => void
 }
 
 const DAYS_AHEAD = 30
 
 /** «Расписание» of the trainer (TR17): days with the letters of whoever is booked, the hours of
  *  the day; a free hour at once asks «Кого записать на ЧЧ:ММ», a booked one offers to cancel. */
-export default function Schedule({ today, initialDay, people }: Props) {
+export default function Schedule({ today, initialDay, people, client = null, onClientDone }: Props) {
   // a day picked further ahead in the calendar widens the row up to it
   const ahead = initialDay && initialDay >= today ? daysBetween(today, initialDay) + 1 : 0
   const days = Array.from({ length: Math.max(DAYS_AHEAD, ahead) }, (_, i) => addDays(today, i))
@@ -54,15 +57,16 @@ export default function Schedule({ today, initialDay, people }: Props) {
     letters.set(d, list)
   }
 
-  async function book(userId: number | null) {
-    if (userId === null || !picking) return
+  async function book(userId: number | null, slot = picking) {
+    if (userId === null || !slot) return
     setBusy(true)
     setError('')
     try {
-      await api.post('/api/admin/bookings', { user_id: userId, slot_time: picking + 'Z' })
+      await api.post('/api/admin/bookings', { user_id: userId, slot_time: slot + 'Z' })
       tg?.HapticFeedback?.notificationOccurred('success')
       setPicking(null)
       load()
+      onClientDone?.()
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Ошибка'
       setError(message.startsWith('409') ? 'Это время уже занято' : errorText(e))
@@ -93,6 +97,12 @@ export default function Schedule({ today, initialDay, people }: Props) {
 
   return (
     <div className="sc">
+      {client && (
+        <div className="lw-status t-c6 sc-for">
+          <span className="t-bs" style={{ flex: 1 }}>Записываю: {client.name} — выбери час</span>
+          <button type="button" className="lw-status__btn t-c4" onClick={onClientDone}>Отмена</button>
+        </div>
+      )}
       <DayStrip days={days} today={today} selected={day} onPick={d => { setDay(d); setError('') }} letters={letters} />
       <section className="sc-day">
         <span className="t-l">{dayTitle(day, today)}</span>
@@ -122,9 +132,9 @@ export default function Schedule({ today, initialDay, people }: Props) {
                 key={slot}
                 type="button"
                 className="sc-slot t-c4"
-                aria-label={`записать клиента на ${time}`}
+                aria-label={client ? `записать: ${client.name}, ${time}` : `записать клиента на ${time}`}
                 disabled={past}
-                onClick={() => setPicking(slot)}
+                onClick={() => (client ? (busy ? undefined : book(client.id, slot)) : setPicking(slot))}
               >
                 <span className="n n32">{time}</span>
               </button>
