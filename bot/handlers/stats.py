@@ -17,6 +17,7 @@ from bot.keyboards.inline import (
 )
 from bot.keyboards.reply import BTN_HISTORY, BTN_STATS, menu_button
 from bot.setfmt import format_sets
+from bot.handlers.bodyweight import format_kg
 from bot.timefmt import format_date_msk, to_msk
 
 router = Router()
@@ -24,6 +25,13 @@ router = Router()
 PAGE_SIZE = 5
 # How a workout recorded as a note (no sets) is titled in the history.
 NOTE_KIND_TITLES = {"boxing": "Бокс", "other": "Другое"}
+
+
+def _record(r: dict) -> str:
+    """«82,5 кг»; an exercise with the body's own weight (0 kg) — by its reps."""
+    if not r["max_weight"]:
+        return f"свой вес × {r['reps']}"
+    return f"{format_kg(r['max_weight'])} кг"
 
 
 @router.message(menu_button(BTN_STATS))
@@ -35,11 +43,11 @@ async def cmd_stats(message: Message, session: AsyncSession) -> None:
     bw_list = await queries.get_bodyweight_history(session, uid, limit=1)
 
     pr_lines = "\n".join(
-        f"  • {escape(r['name'])}: {r['max_weight']} кг"
+        f"  • {escape(r['name'])}: {_record(r)}"
         for r in prs[:5]
     ) or "  Пока нет данных"
 
-    bw_line = f"{bw_list[0].weight_kg} кг" if bw_list else "Не записан"
+    bw_line = f"{format_kg(bw_list[0].weight_kg)} кг" if bw_list else "Не записан"
 
     text = (
         "<b>Твоя статистика</b>\n\n"
@@ -75,7 +83,7 @@ async def cb_bodyweight_trend(callback: CallbackQuery, session: AsyncSession) ->
         e = entries[0]
         await callback.message.answer(
             f"<b>Вес тела</b>\n\nПока только одна запись: "
-            f"{format_date_msk(e.logged_at)} — {e.weight_kg} кг.\n"
+            f"{format_date_msk(e.logged_at)} — {format_kg(e.weight_kg)} кг.\n"
             "Добавь ещё пару — построю график."
         )
         await callback.answer()
@@ -96,7 +104,7 @@ async def cb_exercise_prs(callback: CallbackQuery, session: AsyncSession) -> Non
         await callback.answer("Нет записей упражнений.", show_alert=True)
         return
     lines = "\n".join(
-        f"  • {escape(r['name'])}: {r['max_weight']} кг" for r in prs
+        f"  • {escape(r['name'])}: {_record(r)}" for r in prs
     )
     kb = exercise_chart_kb([r["name"] for r in prs[:8]])
     await callback.message.answer(
@@ -127,7 +135,7 @@ async def cb_exercise_chart(
         d, w = rows[0]
         await callback.message.answer(
             f"<b>{escape(name)}</b>\n\nПока только одна тренировка: "
-            f"{format_date_msk(d)} — {w} кг.\n"
+            f"{format_date_msk(d)} — {format_kg(w)} кг.\n"
             "Сделай ещё — построю график."
         )
         await callback.answer()

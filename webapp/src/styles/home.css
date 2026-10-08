@@ -113,7 +113,8 @@
   padding: 5px 0;
   clip-path: polygon(3px 0, calc(100% - 3px) 0, 100% 3px, 100% calc(100% - 3px), calc(100% - 3px) 100%, 3px 100%, 0 calc(100% - 3px), 0 3px);
 }
-.hc-day.is-now { border-color: var(--accent); }
+/* today: amber digits, no frame — the one frame on the calendar is the chosen day */
+.hc-day.is-now .hc-num, .hc-day.is-now .n { color: var(--accent); }
 .hc-day.is-selected { border: 2px solid var(--accent); background: var(--selected); }
 .hc-day.is-outside { background: transparent; color: var(--dim); }
 .hc-wd { color: var(--hint); }

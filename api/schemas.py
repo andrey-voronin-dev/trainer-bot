@@ -99,6 +99,7 @@ class ExercisePRSchema(BaseModel):
 class ExerciseProgressPoint(BaseModel):
     date: datetime
     max_weight: float
+    max_reps: int = 0  # the most reps of a working set: progress of a bodyweight exercise
 
 
 class ExerciseProgressResponse(BaseModel):

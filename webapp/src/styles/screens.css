@@ -211,3 +211,4 @@
 .bk-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 0 0 12px; background: var(--view); }
 .bk-row .t-bs { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bk-row .t-lk { padding: 0 14px; }
+.sv-rec__own { display: inline-flex; align-items: baseline; gap: 8px; }

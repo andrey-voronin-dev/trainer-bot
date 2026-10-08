@@ -65,7 +65,7 @@ export default function WeightView({ apiPrefix, title, canAdd, onBack, onChanged
   }
 
   async function remove(entry: BodyWeightEntry) {
-    if (!(await confirmAction(`Удалить запись веса ${entry.weight_kg} кг? Это нельзя отменить.`))) return
+    if (!(await confirmAction(`Удалить запись веса ${formatNumber(entry.weight_kg)} кг? Это нельзя отменить.`))) return
     const url = apiPrefix === '/api' ? `/api/bodyweight/${entry.id}` : `${apiPrefix}/bodyweight/${entry.id}`
     setError('')
     try {

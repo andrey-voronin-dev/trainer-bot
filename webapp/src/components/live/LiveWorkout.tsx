@@ -127,11 +127,20 @@ type SheetState =
   | { kind: 'picker' }
   | { kind: 'marks' }
   | { kind: 'weight' }
+  | { kind: 'reps' }
   | { kind: 'finish' }
   | { kind: 'delete' }
 
 const WEIGHT_STEPS = [-2.5, -0.5, 0.5, 2.5]
 const stepLabel = (d: number) => (d < 0 ? '−' : '+') + formatNumber(Math.abs(d))
+
+/** Reps typed in «повт…»: a whole number 0–1000 (the server's bounds), else null. */
+const parseReps = (text: string): number | null => {
+  const t = text.trim()
+  if (!/^\d{1,4}$/.test(t)) return null
+  const n = Number(t)
+  return n <= 1000 ? n : null
+}
 
 const isDone = (r: Row) => r.status === 'saved' || r.status === 'saving'
 
@@ -268,7 +277,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   const queue = useSyncExternalStore(outbox.subscribe, outbox.state)
   const [sheet, setSheet] = useState<SheetState>(null)
   const [planOpen, setPlanOpen] = useState(false)
-  const [weightText, setWeightText] = useState('')
+  const [weightText, setWeightText] = useState('')  // the typed number of «кг…» or «повт…»
   const [dictionary, setDictionary] = useState<ExerciseDictionary | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -582,7 +591,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
   async function deleteRow(exercise: string, row: Row, number: number) {
     setSheet(null)
     if (row.status === 'saved' || row.status === 'saving') {
-      const text = `${dsegNumber(row.weight ?? 0)} × ${row.reps}`
+      const text = `${formatNumber(row.weight ?? 0)} × ${row.reps}`
       if (!(await confirmAction(`Удалить подход ${number} (${text})? Это нельзя отменить.`))) return
       const unsent = row.setId === null && outbox.has(row.uid) && outbox.remove(i => i.id === row.uid)
       if (!unsent) {
@@ -784,11 +793,25 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
         <span className="t-s" style={{ paddingRight: 8 }}>отправлю сам</span>
       </div>
     )
-  } else if (editingRecorded) {
+  } else if (editingRecorded && target && currentName) {
     status = (
       <div className="lw-status t-c6">
         <span className="t-bs" style={{ flex: 1 }}>Правка подхода {targetNumber}</span>
+        <button
+          type="button"
+          className="lw-status__btn t-c4"
+          style={{ color: 'var(--danger)' }}
+          onClick={() => deleteRow(currentName, target, targetNumber)}
+        >Удалить</button>
         <button type="button" className="lw-status__btn t-c4" onClick={resetEditor}>Отмена</button>
+      </div>
+    )
+  } else if (target && !editingRecorded && target.weight === null) {
+    // the first time: «Записать» waits for a weight; an exercise with the body's own weight is 0
+    status = (
+      <div className="lw-status t-c6">
+        <span className="t-bs" style={{ flex: 1 }}>Впервые — введи вес</span>
+        <button type="button" className="lw-status__btn t-c4" onClick={() => changeWeight(0)}>Свой вес</button>
       </div>
     )
   }
@@ -925,6 +948,15 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
             disabled={!currentEx}
             onClick={() => setSheet({ kind: 'marks' })}
           >пометки</button>
+          {/* under «кг…»: typed reps, like the typed weight */}
+          <button
+            type="button"
+            className="lw-step t-c4"
+            style={{ color: 'var(--accent)' }}
+            aria-label="Ввести повторы"
+            disabled={!target}
+            onClick={() => { setWeightText(String(shownReps)); setSheet({ kind: 'reps' }) }}
+          >повт…</button>
         </div>
       </div>
 
@@ -1004,7 +1036,7 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
           dictionary={dictionary}
           others={live.sessions
             .filter(s => s.session_id !== sid)
-            .map(s => ({ sessionId: s.session_id, label: s.user.id === meId ? 'я' : s.user.first_name }))}
+            .map(s => ({ sessionId: s.session_id, label: s.user.id === meId ? 'я' : s.user.first_name, color: toneOf(s.user.id === meId).color }))}
           onAdd={addExercises}
           onClose={() => setSheet(null)}
           onDictionaryChange={setDictionary}
@@ -1044,6 +1076,30 @@ export default function LiveWorkout({ initial, meId, onClose, onFinished, onDele
             className="t-main"
             disabled={parseNumber(weightText) === null}
             onClick={() => { changeWeight(parseNumber(weightText)!); setSheet(null) }}
+          >Готово</button>
+        </Sheet>
+      )}
+
+      {sheet?.kind === 'reps' && (
+        <Sheet title="Повторы" onClose={() => setSheet(null)}>
+          <input
+            className="t-field lw-weight-input"
+            inputMode="numeric"
+            aria-label="Повторы"
+            value={weightText}
+            autoFocus
+            onChange={e => setWeightText(e.target.value)}
+            onKeyDown={e => {
+              if (e.key !== 'Enter') return
+              const value = parseReps(weightText)
+              if (value !== null) { changeReps(value); setSheet(null) }
+            }}
+          />
+          <button
+            type="button"
+            className="t-main"
+            disabled={parseReps(weightText) === null}
+            onClick={() => { changeReps(parseReps(weightText)!); setSheet(null) }}
           >Готово</button>
         </Sheet>
       )}

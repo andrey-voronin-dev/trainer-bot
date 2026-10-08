@@ -241,10 +241,10 @@ async def admin_client_exercise_progress(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db_session),
 ) -> ExerciseProgressResponse:
-    resolved_name, data = await get_exercise_progress(db, client_id, name)
+    resolved_name, data = await get_exercise_progress(db, client_id, name, with_reps=True)
     return ExerciseProgressResponse(
         exercise_name=resolved_name,
-        data=[ExerciseProgressPoint(date=d, max_weight=w) for d, w in data],
+        data=[ExerciseProgressPoint(date=d, max_weight=w, max_reps=r) for d, w, r in data],
     )
 
 

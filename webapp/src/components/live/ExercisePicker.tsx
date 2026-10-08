@@ -9,6 +9,7 @@ import Sheet from './Sheet'
 export interface OtherParticipant {
   sessionId: number
   label: string  // «И <label> тоже»
+  color?: string  // the person's colour: amber for «я», blue for the second one
 }
 
 /** Adding stopped part way: `added` went in, the rest did not. */
@@ -213,7 +214,7 @@ export default function ExercisePicker({
           {marked.length > 0 && (
             <div className="pk-bar">
               {others.map(o => (
-                <label key={o.sessionId} className={`t-check${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`} style={{ '--c': 'var(--blue)' } as CSSProperties}>
+                <label key={o.sessionId} className={`t-check${alsoFor.includes(o.sessionId) ? ' is-on' : ''}`} style={{ '--c': o.color ?? 'var(--blue)' } as CSSProperties}>
                   <input
                     type="checkbox"
                     className="vh"

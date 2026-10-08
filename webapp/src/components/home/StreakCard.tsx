@@ -48,13 +48,17 @@ export default function StreakCard({ goal, today, onChange }: Props) {
   }
   const left = Math.max(goal.goal - goal.done, 0)
   const reached = left === 0
-  const leftLabel = reached ? 'цель выполнена' : weekdayOf(today) === 6 ? 'осталось сегодня' : 'осталось на неделе'
+  // the goal counts days: more left than days left in the week cannot be done any more
+  const daysLeft = 7 - weekdayOf(today)
+  const late = !reached && left > daysLeft
+  const leftLabel = reached ? 'цель выполнена' : late ? 'на этой неделе уже не успеть' : daysLeft === 1 ? 'осталось сегодня' : 'осталось на неделе'
   const streakCells = Math.max(2, String(goal.streak).length)
   const doneTone = reached
     ? { color: 'var(--green)', '--g': 'var(--g-green)' }
     : { color: 'var(--text)', '--g': 'var(--g-white)' }
   const leftTone = reached
     ? { color: 'var(--green)', '--g': 'var(--g-green)' }
+    : late ? { color: 'var(--hint)', '--g': 'var(--g-white)' }
     : { color: 'var(--accent)', '--g': 'var(--g-amber)' }
 
   return (

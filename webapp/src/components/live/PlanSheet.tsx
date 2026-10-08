@@ -68,7 +68,7 @@ export default function PlanSheet({
   )
 
   return (
-    <Sheet title="План" onClose={onClose} tall aside={people} noClose={sessions.length > 1}>
+    <Sheet title="План" onClose={onClose} tall aside={people}>
       <div className="t-sheet__body" ref={list}>
         {session.exercises.length === 0 && <p className="t-s">Упражнений пока нет</p>}
         <ul className={`pl-list${reorder.dragging ? ' t-drag-list--dragging' : ''}`} aria-label={`План: ${labelOf(session)}`}>

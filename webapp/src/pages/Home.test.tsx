@@ -41,7 +41,7 @@ describe('Home deletions ask first', () => {
 
     const confirm = answerConfirm(false)
     fireEvent.click(removeWeight)
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Удалить запись веса 70.5 кг? Это нельзя отменить.'))
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Удалить запись веса 70,5 кг? Это нельзя отменить.'))
     expect(deletes(fetchMock)).toEqual([])
 
     answerConfirm(true)

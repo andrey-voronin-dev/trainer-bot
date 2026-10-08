@@ -224,12 +224,13 @@ async def get_bodyweight_series(
 
 
 async def get_exercise_progress(
-    session: AsyncSession, user_id: int, exercise_name_prefix: str, limit: int = 30
-) -> tuple[str | None, list[tuple[datetime, float]]]:
+    session: AsyncSession, user_id: int, exercise_name_prefix: str, limit: int = 30, with_reps: bool = False
+) -> tuple[str | None, list[tuple]]:
     """Return (resolved_name, rows). Matches by `name LIKE prefix || '%'`, an exact
     name match wins over longer names sharing the prefix ("Жим" vs "Жим лёжа").
     resolved_name is None if nothing matches. rows are the latest `limit` sessions,
-    oldest first."""
+    oldest first. Each row is (started_at, max_weight); with_reps adds the most reps of a
+    working set that day — the progress of an exercise done with the body's own weight."""
     name_stmt = (
         select(WorkoutSet.exercise)
         .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
@@ -250,6 +251,7 @@ async def get_exercise_progress(
         select(
             WorkoutSession.started_at,
             func.max(EFFECTIVE_WEIGHT).label("max_weight"),
+            func.max(WorkoutSet.reps).label("max_reps"),
         )
         .join(WorkoutSession, WorkoutSet.session_id == WorkoutSession.id)
         .where(
@@ -263,7 +265,10 @@ async def get_exercise_progress(
         .limit(limit)
     )
     result = await session.execute(stmt)
-    rows = [(row.started_at, float(row.max_weight)) for row in result]
+    rows = [
+        (row.started_at, float(row.max_weight), int(row.max_reps)) if with_reps else (row.started_at, float(row.max_weight))
+        for row in result
+    ]
     rows.reverse()
     return resolved, rows
 
