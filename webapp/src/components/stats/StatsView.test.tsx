@@ -84,7 +84,6 @@ describe('Statistics: the best weight, its last workouts, the records', () => {
     await waitFor(() => expect(within(top()).getByText('Присед · лучший вес')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Сравнить два периода' }))
     const sheet = screen.getByRole('dialog', { name: 'Сравнить два периода' })
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Сравнить' }))
     expect(await within(sheet).findByText('Тренировок')).toBeTruthy()
 
     expect(requestedUrls(fetchMock).every(u => u.startsWith(prefix))).toBe(true)
