@@ -1,6 +1,6 @@
 # Trainer Bot — Telegram-бот и Mini App для персонального тренера
 
-[![tests](https://github.com/andreyy-qa/trainer-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/andreyy-qa/trainer-bot/actions/workflows/tests.yml)
+[![tests](https://github.com/andrey-voronin-dev/trainer-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/andrey-voronin-dev/trainer-bot/actions/workflows/tests.yml)
 
 Дневник тренировок для тренера и его клиентов внутри Telegram: запись подходов прямо в зале,
 статистика и рекорды, вес, расписание и запись к тренеру.
